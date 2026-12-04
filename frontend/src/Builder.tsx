@@ -118,14 +118,14 @@ export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size
       onPointerCancel={endDrag}
       onPointerDown={() => onSelect(null)}
     >
-      <rect x={0} y={0} width={size} height={size} fill="#fffdfb" />
+      <rect x={0} y={0} width={size} height={size} style={{ fill: 'var(--paper)' }} />
 
       {gridLines.map((i) => (
         <g key={i}>
-          <line x1={i} y1={0} x2={i} y2={size} stroke="#eadfd6" strokeWidth={u * 0.06} />
-          <line x1={0} y1={i} x2={size} y2={i} stroke="#eadfd6" strokeWidth={u * 0.06} />
+          <line x1={i} y1={0} x2={i} y2={size} style={{ stroke: 'var(--paper-grid)' }} strokeWidth={u * 0.06} />
+          <line x1={0} y1={i} x2={size} y2={i} style={{ stroke: 'var(--paper-grid)' }} strokeWidth={u * 0.06} />
           {i > 0 && i < size && (
-            <text x={u * 0.3} y={i - u * 0.2} fontSize={u * 0.7} fill="#b8a99f">{`${i}"`}</text>
+            <text x={u * 0.3} y={i - u * 0.2} fontSize={u * 0.7} style={{ fill: 'var(--paper-label)' }}>{`${i}"`}</text>
           )}
         </g>
       ))}
@@ -140,7 +140,7 @@ export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size
           {/* small parts like eyes only show their name when selected, so labels don't pile up */}
           {(Math.min(p.width, p.height) >= 0.6 || p.id === selectedId) && (
             <text x={p.x} y={p.y + u * 0.35} textAnchor="middle" fontSize={u * 0.9}
-              fill="#3b2f2f" pointerEvents="none">{p.name}</text>
+              style={{ fill: 'var(--paper-ink)' }} pointerEvents="none">{p.name}</text>
           )}
         </g>
       ))}
@@ -152,29 +152,29 @@ export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size
             <rect
               x={selected.x - selected.width / 2} y={selected.y - selected.height / 2}
               width={selected.width} height={selected.height}
-              fill="none" stroke="#c0675b" strokeWidth={u * 0.1}
+              fill="none" style={{ stroke: 'var(--paper-select)' }} strokeWidth={u * 0.1}
               strokeDasharray={`${u * 0.4} ${u * 0.3}`} pointerEvents="none"
             />
             {/* rotate handle (circle above the part) */}
             <line
               x1={selected.x} y1={selected.y - selected.height / 2}
               x2={selected.x} y2={selected.y - selected.height / 2 - u * 1.6}
-              stroke="#c0675b" strokeWidth={u * 0.1} pointerEvents="none"
+              style={{ stroke: 'var(--paper-select)' }} strokeWidth={u * 0.1} pointerEvents="none"
             />
             <circle
               cx={selected.x} cy={selected.y - selected.height / 2 - u * 1.6} r={u * 0.55}
-              fill="#fff" stroke="#c0675b" strokeWidth={u * 0.15} style={{ cursor: 'grab' }}
+              strokeWidth={u * 0.15} style={{ fill: 'var(--paper)', stroke: 'var(--paper-select)', cursor: 'grab' }}
               onPointerDown={(e) => startDrag(e, selected, 'rotate')}
             />
             {/* resize handle (square at bottom-right) */}
             <rect
               x={selected.x + selected.width / 2 - u * 0.6} y={selected.y + selected.height / 2 - u * 0.6}
-              width={u * 1.2} height={u * 1.2} fill="#c0675b" style={{ cursor: 'nwse-resize' }}
+              width={u * 1.2} height={u * 1.2} style={{ fill: 'var(--paper-select)', cursor: 'nwse-resize' }}
               onPointerDown={(e) => startDrag(e, selected, 'resize')}
             />
           </g>
           <text x={selected.x} y={selected.y + half.hh + u * 1.3} textAnchor="middle"
-            fontSize={u * 0.8} fill="#c0675b" pointerEvents="none">
+            fontSize={u * 0.8} style={{ fill: 'var(--paper-select)' }} pointerEvents="none">
             {sizeLabel(selected)}
           </text>
         </g>

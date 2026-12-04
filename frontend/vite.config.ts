@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
@@ -8,4 +9,6 @@ export default defineConfig({
     apply: 'serve',
   },
   plugins: [react()],
+  // the contrast test reads theme.css as text
+  test: { css: { include: [/theme\.css/] } },
 })

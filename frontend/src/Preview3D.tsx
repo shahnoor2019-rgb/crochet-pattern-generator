@@ -30,9 +30,10 @@ interface Props {
   onGesture: (phase: 'start' | 'end') => void // a gizmo drag began or ended (one undo step)
   fiber: FiberId          // the yarn chosen in the yarn helper: how the surface looks
   quality: TextureQuality // low: smaller textures and fewer halo shells, for phones
+  zoom?: number           // the canvas zoom buttons: 1 = the starting distance, 2 = twice as close
 }
 
-const HIGHLIGHT = '#c0675b'
+const HIGHLIGHT = '#d06a84' // theme.css --primary-strong (WebGL can't read CSS variables)
 
 // ---------- One part ----------
 
@@ -311,8 +312,23 @@ export default function Preview3D(props: Props) {
   )
 }
 
+// The zoom buttons move the camera along its current line of sight; scroll and pinch still work too
+function ZoomTo({ zoom, size }: { zoom: number; size: number }) {
+  const camera = useThree((state) => state.camera)
+  const controls = useThree((state) => state.controls) as unknown as { target: THREE.Vector3; update: () => void } | null
+  useEffect(() => {
+    if (!controls) return
+    const distance = Math.hypot(size * 0.15, size * 1.6) / zoom
+    const offset = camera.position.clone().sub(controls.target)
+    if (offset.lengthSq() === 0) return
+    camera.position.copy(controls.target).add(offset.setLength(distance))
+    controls.update()
+  }, [zoom, size, camera, controls])
+  return null
+}
+
 function Scene({ parts, selectedId, onSelect, size, stitchesPerInch, rowsPerInch, mode, snap, onEdit, onGesture,
-  fiber, quality, gizmoBusy }: Props & { gizmoBusy: { current: boolean } }) {
+  fiber, quality, zoom = 1, gizmoBusy }: Props & { gizmoBusy: { current: boolean } }) {
   const placements = useMemo(() => placeParts(parts, size), [parts, size])
   const get = useThree((state) => state.get)
 
@@ -386,6 +402,7 @@ function Scene({ parts, selectedId, onSelect, size, stitchesPerInch, rowsPerInch
       <ContactShadows position={[0, -size / 2 - 0.02, 0]} scale={size * 1.6}
         far={size} blur={2.5} opacity={0.35} />
       {/* touch: one finger is for the gizmo while a part is selected, two fingers orbit and zoom */}
+      <ZoomTo zoom={zoom} size={size} />
       <OrbitControls makeDefault enableDamping minDistance={size * 0.4} maxDistance={size * 4}
         touches={{ ONE: selectedId === null ? THREE.TOUCH.ROTATE : (-1 as unknown as THREE.TOUCH), TWO: THREE.TOUCH.DOLLY_ROTATE }} />
     </>

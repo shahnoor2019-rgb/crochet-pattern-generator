@@ -1,0 +1,133 @@
+import { Suspense, lazy } from 'react'
+import type { CSSProperties } from 'react'
+import { Box, Columns2, LayoutTemplate, Magnet, Maximize, Minus, Move3d, Plus, Rotate3d, Shapes, SlidersHorizontal, Square } from 'lucide-react'
+import { Builder } from '../Builder'
+import type { GizmoMode, TextureQuality } from '../Preview3D'
+import type { Project } from '../useProject'
+import { IconButton } from './IconButton'
+import { Logo } from './Logo'
+
+// three.js is big, so the 3D preview loads separately after the page is up
+const Preview3D = lazy(() => import('../Preview3D'))
+
+export type View = '2d' | '3d' | 'split'
+
+export const ZOOM_MIN = 0.5
+export const ZOOM_MAX = 3
+
+interface Props {
+  project: Project
+  view: View
+  onView: (view: View) => void
+  zoom: number
+  onZoom: (zoom: number) => void
+  gizmo: GizmoMode
+  onGizmo: (mode: GizmoMode) => void
+  snap: boolean
+  onSnap: (snap: boolean) => void
+  quality: TextureQuality
+  onQuality: (quality: TextureQuality) => void
+  onTemplates: () => void
+  onOpenLibrary: () => void
+  onOpenInspector: () => void
+}
+
+const VIEWS: { id: View; label: string; icon: typeof Square }[] = [
+  { id: '2d', label: '2D', icon: Square },
+  { id: '3d', label: '3D', icon: Box },
+  { id: 'split', label: 'Split', icon: Columns2 },
+]
+
+export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo, snap, onSnap, quality, onQuality,
+  onTemplates, onOpenLibrary, onOpenInspector }: Props) {
+  const show2d = view !== '3d'
+  const show3d = view !== '2d'
+  const step = (by: number) => onZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((zoom + by) * 4) / 4)))
+  const empty = project.parts.length === 0
+
+  return (
+    <section className="canvas-area" aria-label="Canvas">
+      <div className="canvas-toolbar">
+        <div className="pill-group" role="group" aria-label="View">
+          {VIEWS.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" className={view === id ? 'on' : ''} aria-pressed={view === id}
+              onClick={() => onView(id)} data-tip={`${label} view`}>
+              <Icon size={16} aria-hidden="true" /><span>{label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="pill-group" role="group" aria-label="Zoom">
+          <IconButton icon={Minus} label="Zoom out" shortcut="−" onClick={() => step(-0.25)} disabled={zoom <= ZOOM_MIN} />
+          <button type="button" className="zoom-level tabular" onClick={() => onZoom(1)} data-tip="Reset zoom">
+            {Math.round(zoom * 100)}%
+          </button>
+          <IconButton icon={Plus} label="Zoom in" shortcut="+" onClick={() => step(0.25)} disabled={zoom >= ZOOM_MAX} />
+          <IconButton icon={Maximize} label="Fit to screen" shortcut="0" onClick={() => onZoom(1)} />
+        </div>
+
+        {show3d && (
+          <div className="pill-group" role="group" aria-label="3D tools">
+            <button type="button" className={gizmo === 'translate' ? 'on' : ''} aria-pressed={gizmo === 'translate'}
+              onClick={() => onGizmo('translate')} data-tip="Move in 3D (W)">
+              <Move3d size={16} aria-hidden="true" /><span className="hide-narrow">Move</span>
+            </button>
+            <button type="button" className={gizmo === 'rotate' ? 'on' : ''} aria-pressed={gizmo === 'rotate'}
+              onClick={() => onGizmo('rotate')} data-tip="Rotate in 3D (E)">
+              <Rotate3d size={16} aria-hidden="true" /><span className="hide-narrow">Rotate</span>
+            </button>
+            <button type="button" className={snap ? 'on' : ''} aria-pressed={snap} onClick={() => onSnap(!snap)}
+              data-tip="Snap to surface while moving">
+              <Magnet size={16} aria-hidden="true" /><span className="hide-narrow">Snap</span>
+            </button>
+            <button type="button" className="quality" onClick={() => onQuality(quality === 'high' ? 'low' : 'high')}
+              data-tip="Texture quality: Low runs smoother on phones">
+              <span className="tabular">{quality === 'high' ? 'HQ' : 'LQ'}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className={`stages stages-${view}`}>
+        {show2d && (
+          <div className="stage stage-2d" style={{ '--zoom': zoom } as CSSProperties}>
+            <div className="paper-wrap">
+              <Builder parts={project.parts} onChange={project.setPartsByGesture} onGesture={project.onGesture}
+                selectedId={project.selectedId} onSelect={project.setSelectedId} size={project.canvasSize} />
+            </div>
+          </div>
+        )}
+        {show3d && (
+          <div className="stage stage-3d">
+            <Suspense fallback={<p className="stage-loading muted">Loading 3D…</p>}>
+              <Preview3D parts={project.parts} selectedId={project.selectedId} onSelect={project.setSelectedId}
+                size={project.canvasSize} stitchesPerInch={project.gauge.stitchesPerInch}
+                rowsPerInch={project.gauge.rowsPerInch} mode={gizmo} snap={snap} onEdit={project.editPart}
+                onGesture={project.onGesture} fiber={project.yarn.fiber} quality={quality} zoom={zoom} />
+            </Suspense>
+            {view === 'split' && <span className="stage-label">3D · drag to spin</span>}
+          </div>
+        )}
+
+        {empty && (
+          <div className="empty-state">
+            <Logo size={56} />
+            <h2>Pick a template or add a shape to start</h2>
+            <p className="muted">Build your amigurumi from parts, then turn it into a full pattern.</p>
+            <div className="empty-actions">
+              <IconButton icon={LayoutTemplate} label="Browse templates" showLabel variant="primary" onClick={onTemplates} />
+              <IconButton icon={Shapes} label="Add a shape" showLabel variant="soft" onClick={onOpenLibrary} />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* phones: the panels are bottom sheets, opened from here */}
+      <div className="fab-row">
+        <IconButton icon={Shapes} label="Parts" showLabel variant="primary" onClick={onOpenLibrary} />
+        <IconButton icon={SlidersHorizontal} label={project.selected ? 'Edit part' : 'Project'} showLabel variant="soft"
+          onClick={onOpenInspector} />
+      </div>
+    </section>
+  )
+}
