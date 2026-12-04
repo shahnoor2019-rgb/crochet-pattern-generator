@@ -67,6 +67,9 @@ public class ShapeFactory {
                             "Embroider a small white highlight near the top."));
             case "sleepyEye" -> new EmbroideredEye(d);
 
+            // Drawn by the user as a side profile
+            case "custom" -> custom(part.profile());
+
             // Ears
             case "roundEar" -> new Annotated(new Limb(d, d * 0.3), List.of(), List.of(
                     "Don't stuff. Flatten it and pinch the bottom edge so the ear cups forward.", SEW_OPEN_EDGE));
@@ -91,6 +94,15 @@ public class ShapeFactory {
             case "circle", "sphere", "halfSphere", "oval", "cylinder", "cone", "rectangle" -> null;
             default -> throw new IllegalArgumentException("Unknown part: " + part.kind());
         };
+    }
+
+    static CustomShape custom(GenerateRequest.ProfileInput profile) {
+        if (profile == null) {
+            throw new IllegalArgumentException("A custom shape needs its drawn profile");
+        }
+        return new CustomShape(
+                profile.points().stream().map(p -> new CustomShape.Point(p.radius(), p.depth())).toList(),
+                profile.openTop(), profile.openBottom());
     }
 
     private static double requireHeight(GenerateRequest.PartInput part) {

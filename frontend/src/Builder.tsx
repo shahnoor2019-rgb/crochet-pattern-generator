@@ -131,7 +131,7 @@ export function Builder({ parts, onChange, selectedId, onSelect, size }: Props) 
         <g key={p.id}>
           <g transform={`rotate(${p.rotation} ${p.x} ${p.y})`}
             onPointerDown={(e) => startDrag(e, p, 'move')} style={{ cursor: 'move' }}>
-            <ShapeGraphic type={p.type} look={kindInfo(p).look} cx={p.x} cy={p.y} width={p.width} height={p.height}
+            <ShapeGraphic type={p.type} look={kindInfo(p).look} profile={p.profile} cx={p.x} cy={p.y} width={p.width} height={p.height}
               color={p.color} stroke={u * 0.12} />
           </g>
           {/* small parts like eyes only show their name when selected, so labels don't pile up */}

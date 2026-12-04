@@ -12,6 +12,19 @@ export interface BuilderPart {
   rotation: number // degrees, clockwise
   depth: number    // inches toward the viewer (negative = behind); only used by the 3D preview
   color: string
+  profile?: CustomProfile // only for drawn custom shapes (kind 'custom')
+}
+
+export interface ProfilePoint {
+  x: number // distance from the center line, as a fraction of half the width (0..1)
+  y: number // distance down from the top, as a fraction of the height (0..1)
+}
+
+// The right half of a custom shape's side outline, top to bottom
+export interface CustomProfile {
+  points: ProfilePoint[]
+  openTop: boolean    // false: the top closes on the center line (magic ring)
+  openBottom: boolean // false: the bottom closes; true: it's left open for sewing
 }
 
 // Designs saved before a field existed are missing it; fill in the defaults
@@ -28,6 +41,7 @@ export interface PartPattern {
   type: string
   totalRounds: number
   rounds: string[]
+  warnings?: string[] // e.g. rounds of a drawn shape that had to be smoothed
 }
 
 // Height ÷ width for shapes with fixed proportions (null = you can set both)

@@ -1,3 +1,4 @@
+import { fractionAlong, profileOf, radiusAtHeight } from './customShape'
 import { kindInfo } from './library'
 import type { BuilderPart, PartPattern } from './types'
 
@@ -66,6 +67,12 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 export function inside(p: BuilderPart, { x, y }: Point, grow = 0): boolean {
   const a = p.width / 2 + grow
   const b = p.height / 2 + grow
+  if (p.kind === 'custom') {
+    // inside the drawn outline at this height
+    if (Math.abs(y) > b) return false
+    const r = radiusAtHeight(profileOf(p), clamp((y + p.height / 2) / p.height, 0, 1))
+    return r !== null && Math.abs(x) <= (r * p.width) / 2 + grow
+  }
   switch (p.type) {
     case 'sphere':
     case 'oval':
@@ -118,6 +125,14 @@ function locate(p: BuilderPart, rounds: RoundInfo[], { x, y }: Point): Spot {
   const around = (index: number, radius: number): Spot => {
     const angle = Math.asin(clamp(radius > 0 ? x / radius : 0, -1, 1))
     return { index, angle, aroundSts: (angle / (2 * Math.PI)) * rounds[index].stitches }
+  }
+
+  if (p.kind === 'custom') {
+    // rounds are spaced evenly along the drawn curve, from the top
+    const profile = profileOf(p)
+    const fromTop = clamp((y + h / 2) / h, 0, 1)
+    const radius = ((radiusAtHeight(profile, fromTop) ?? 0) * w) / 2
+    return around(pick(fractionAlong(profile, fromTop, w, h)), radius)
   }
 
   switch (p.type) {

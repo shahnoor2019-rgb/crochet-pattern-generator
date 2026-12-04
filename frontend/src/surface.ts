@@ -1,4 +1,5 @@
 import { inside, toLocal } from './assembly'
+import { profileOf, radiusAtHeight } from './customShape'
 import { kindInfo } from './library'
 import type { BuilderPart } from './types'
 
@@ -33,6 +34,11 @@ function bulge(p: BuilderPart, x: number, y: number): number | null {
   const root = (v: number) => Math.sqrt(Math.max(0, v))
   // eyes, snouts, noses: a low dome standing on the surface they're sewn to
   if (kindInfo(p).mount === 'out') return outDepth(p) * root(1 - (x / (w / 2)) ** 2 - (y / (h / 2)) ** 2)
+  // drawn shapes are round from above, as wide as the outline at this height
+  if (p.kind === 'custom') {
+    const r = ((radiusAtHeight(profileOf(p), (y + h / 2) / h) ?? 0) * w) / 2
+    return root(r * r - x * x)
+  }
   switch (p.type) {
     case 'sphere':
     case 'oval': // ellipsoid, as deep as it is wide

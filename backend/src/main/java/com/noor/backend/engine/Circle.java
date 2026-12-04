@@ -30,8 +30,6 @@ public class Circle implements Shape {
     // Round n of a flat circle always has 6 * n stitches
     static Round increaseRound(int n) {
         if (n == 1) return new Round(1, "6 sc in magic ring", 6);
-        if (n == 2) return new Round(2, "inc in each st", 12);
-        int scBetween = n - 2;
-        return new Round(n, "(" + scBetween + " sc, inc) x6", 6 * n);
+        return new Round(n, Stitches.change(6 * (n - 1), 6 * n), 6 * n);
     }
 }

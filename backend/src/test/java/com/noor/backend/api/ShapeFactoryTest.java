@@ -73,4 +73,18 @@ class ShapeFactoryTest {
     void unknownKindIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> ShapeFactory.create(named("tentacle", 1, 1.0)));
     }
+
+    @Test
+    void customShapeUsesItsDrawnProfile() {
+        var profile = new GenerateRequest.ProfileInput(
+                List.of(new GenerateRequest.PointInput(0, 0), new GenerateRequest.PointInput(1, 1),
+                        new GenerateRequest.PointInput(0, 2)), false, false);
+        var part = new GenerateRequest.PartInput("Blob", "oval", 2, 2.0, "custom", profile);
+        assertInstanceOf(CustomShape.class, ShapeFactory.create(part));
+    }
+
+    @Test
+    void customShapeWithoutAProfileIsRejected() {
+        assertThrows(IllegalArgumentException.class, () -> ShapeFactory.create(named("custom", 2, 2.0)));
+    }
 }

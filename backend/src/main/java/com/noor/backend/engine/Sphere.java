@@ -44,7 +44,6 @@ public class Sphere implements Shape {
 
     // Decrease from 6*(m+1) stitches down to 6*m
     static Round decreaseRound(int number, int m) {
-        if (m == 1) return new Round(number, "dec x6", 6);
-        return new Round(number, "(" + (m - 1) + " sc, dec) x6", 6 * m);
+        return new Round(number, Stitches.change(6 * (m + 1), 6 * m), 6 * m);
     }
 }

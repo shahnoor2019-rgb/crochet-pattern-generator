@@ -1,10 +1,12 @@
+import { customPath, DEFAULT_PROFILE } from './customShape'
 import { profilePath, shade } from './library'
 import type { Look } from './library'
-import type { ShapeType } from './types'
+import type { CustomProfile, ShapeType } from './types'
 
 interface Props {
   type: ShapeType
   look?: Look
+  profile?: CustomProfile // drawn custom shapes
   cx: number
   cy: number
   width: number
@@ -13,7 +15,7 @@ interface Props {
   stroke: number
 }
 
-export function ShapeGraphic({ type, look = 'shape', cx, cy, width: w, height: h, color, stroke }: Props) {
+export function ShapeGraphic({ type, look = 'shape', profile, cx, cy, width: w, height: h, color, stroke }: Props) {
   const outline = { stroke: '#3b2f2f', strokeWidth: stroke, strokeOpacity: 0.6 }
   const faint = { stroke: '#3b2f2f', strokeOpacity: 0.25, strokeWidth: stroke }
   const left = cx - w / 2
@@ -28,6 +30,13 @@ export function ShapeGraphic({ type, look = 'shape', cx, cy, width: w, height: h
 
   // ---------- Library parts ----------
   switch (look) {
+    case 'custom':
+      return (
+        <g>
+          <path d={customPath(profile ?? DEFAULT_PROFILE, cx, cy, w, h)} fill={color} {...outline} />
+          <line x1={cx} y1={top} x2={cx} y2={bottom} {...faint} strokeDasharray={`${stroke * 3} ${stroke * 3}`} />
+        </g>
+      )
     case 'egg':
     case 'pear':
       return (

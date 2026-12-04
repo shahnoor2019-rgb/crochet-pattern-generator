@@ -4,6 +4,7 @@ import { Canvas } from '@react-three/fiber'
 import type { ThreeElements, ThreeEvent } from '@react-three/fiber'
 import { ContactShadows, OrbitControls, Outlines } from '@react-three/drei'
 import * as THREE from 'three'
+import { profileOf, sampleProfile } from './customShape'
 import { kindInfo, profile, shade } from './library'
 import { FLAT, outDepth, placeParts } from './surface'
 import type { Placement } from './surface'
@@ -98,7 +99,11 @@ function PartMesh({ part, placement, selected, onSelect, spi, rpi }: {
     : type === 'halfSphere' ? (Math.PI / 4) * w * rpi
     : h * rpi
   const bump = useStitchTexture(around, along)
-  const lathe = useMemo(() => profile(look).map(([r, y]) => new THREE.Vector2(r, y)), [look])
+  const drawn = part.kind === 'custom' ? profileOf(part) : null
+  const lathe = useMemo(() => drawn
+    // the drawn outline, top to bottom; LatheGeometry wants (radius, height) with y up
+    ? [...sampleProfile(drawn).points].reverse().map((p) => new THREE.Vector2(p.x * 0.5, 0.5 - p.y))
+    : profile(look).map(([r, y]) => new THREE.Vector2(r, y)), [look, drawn])
 
   function click(e: ThreeEvent<MouseEvent>) {
     if (e.delta > 4) return // that was an orbit drag, not a click
@@ -128,6 +133,10 @@ function PartMesh({ part, placement, selected, onSelect, spi, rpi }: {
 
   let mesh: ReactNode
   switch (look) {
+    case 'custom':
+      // open ends show their inside, so draw both faces
+      mesh = solid(<latheGeometry args={[lathe, 64]} />, { scale: [w, h, w] }, yarn(color, THREE.DoubleSide))
+      break
     case 'egg':
     case 'pear':
     case 'tail':

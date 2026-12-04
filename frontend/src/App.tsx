@@ -7,13 +7,16 @@ import { CATEGORIES, KINDS, PRESETS } from './library'
 import type { Category, Preset } from './library'
 import { placeParts } from './surface'
 import { useStoredState } from './useStoredState'
+import { API_BASE } from './config'
+import { profileInInches } from './customShape'
+import { ProfileEditor } from './ProfileEditor'
+import type { CustomShapeDraft } from './ProfileEditor'
 import { aspectLock, withDefaults } from './types'
 import type { BuilderPart, PartPattern } from './types'
 
 // three.js is big, so the 3D preview loads separately after the page is up
 const Preview3D = lazy(() => import('./Preview3D'))
 
-const API_URL = 'http://localhost:8080/api/generate'
 
 // A simple bear to start with, made from library parts
 const STARTER: BuilderPart[] = [
@@ -58,6 +61,8 @@ function App() {
 
   // Not saved
   const [category, setCategory] = useState<Category>('basic')
+  // The custom shape editor: which part it's editing (null = a new shape), or closed
+  const [editing, setEditing] = useState<{ partId: number | null } | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -140,7 +145,7 @@ function App() {
   // Keyboard shortcuts: Cmd/Ctrl+D duplicates, Delete/Backspace deletes (not while typing)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (!selected || isTyping(e.target)) return
+      if (!selected || isTyping(e.target) || editing) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
         e.preventDefault() // stop the browser's "bookmark this page"
         if (!e.repeat) duplicateSelected()
@@ -152,6 +157,33 @@ function App() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   })
+
+  function saveCustomShape(draft: CustomShapeDraft) {
+    const partId = editing?.partId ?? null
+    if (partId === null) {
+      const part: BuilderPart = {
+        id: nextIdFor(parts),
+        type: 'oval', // sized and dragged like an oval: width and height set separately
+        kind: 'custom',
+        x: canvasSize / 2,
+        y: canvasSize / 2,
+        rotation: 0,
+        depth: 0,
+        ...draft,
+      }
+      setParts([...parts, part])
+      setSelectedId(part.id)
+    } else {
+      setParts(parts.map((p) => (p.id === partId ? { ...p, ...draft } : p)))
+    }
+    setEditing(null)
+  }
+
+  const editingPart = editing?.partId != null ? parts.find((p) => p.id === editing.partId) : undefined
+  const editorInitial: CustomShapeDraft | null = editingPart?.profile
+    ? { name: editingPart.name, width: editingPart.width, height: editingPart.height,
+        color: editingPart.color, profile: editingPart.profile }
+    : null
 
   function bringToFront() {
     if (!selected) return
@@ -176,7 +208,7 @@ function App() {
     setError('')
     setLoading(true)
     try {
-      const response = await fetch(API_URL, {
+      const response = await fetch(`${API_BASE}/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -185,6 +217,7 @@ function App() {
             name: p.name,
             type: p.type,
             kind: p.kind,
+            profile: p.kind === 'custom' ? profileInInches(p) : undefined,
             diameter: p.width,
             height: p.height,
           })),
@@ -261,6 +294,9 @@ function App() {
                 {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
             </label>
+            <button className="secondary full draw-custom" onClick={() => setEditing({ partId: null })}>
+              ✏️ Draw a custom shape
+            </button>
             <div className="palette">
               {PRESETS.filter((preset) => preset.category === category).map((preset) => {
                 const k = 0.8 / Math.max(preset.width, preset.height)
@@ -335,6 +371,9 @@ function App() {
                     title={`Duplicate (${MOD_KEY}+D)`}>Duplicate</button>
                   <button className="secondary" onClick={mirrorSelected}
                     title="Copy to the opposite side of the canvas">Mirror copy</button>
+                  {selected.kind === 'custom' && (
+                    <button className="secondary" onClick={() => setEditing({ partId: selected.id })}>Edit shape</button>
+                  )}
                   <button className="secondary" onClick={bringToFront}>Bring to front</button>
                   <button className="danger" onClick={deleteSelected}>Delete</button>
                 </div>
@@ -418,6 +457,7 @@ function App() {
                     + Round done
                   </button>
                 </div>
+                {result.warnings?.map((warning) => <p key={warning} className="warning">⚠️ {warning}</p>)}
                 <ul className="rounds">
                   {result.rounds.map((line, j) => (
                     <li
@@ -438,6 +478,10 @@ function App() {
             )
           })}
         </section>
+      )}
+      {editing && (
+        <ProfileEditor initial={editorInitial} stitchesPerInch={stitchesPerInch} rowsPerInch={rowsPerInch}
+          onSave={saveCustomShape} onCancel={() => setEditing(null)} />
       )}
     </main>
   )

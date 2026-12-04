@@ -44,8 +44,6 @@ public class Cone implements Shape {
 
     // Increase from `current` stitches to `current + 6`
     static Round increaseFrom(int number, int current) {
-        int m = current / 6;
-        if (m == 1) return new Round(number, "inc in each st", current + 6);
-        return new Round(number, "(" + (m - 1) + " sc, inc) x6", current + 6);
+        return new Round(number, Stitches.change(current, current + 6), current + 6);
     }
 }

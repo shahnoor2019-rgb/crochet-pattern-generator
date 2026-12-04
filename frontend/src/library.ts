@@ -21,6 +21,7 @@ export type Look =
   | 'safetyEye' | 'roundEye' | 'ovalEye' | 'sleepyEye'
   | 'roundEar' | 'flatEar' | 'pointyEar' | 'floppyEar'
   | 'limb' | 'paw' | 'wing' | 'tail'
+  | 'custom' // drawn in the profile editor
 
 // How a part sits on whatever it overlaps in the 3D preview:
 //  out   - built facing you and stuck onto the surface, pointing outward (eyes, snouts, beaks)
@@ -73,6 +74,8 @@ export const KINDS: Record<string, KindInfo> = {
   paw: { label: 'Paw', look: 'paw', mount: 'none', seam: 'open' },
   wing: { label: 'Wing', look: 'wing', mount: 'none', seam: 'fold' },
   tail: { label: 'Tail', look: 'tail', mount: 'none', seam: 'open' },
+
+  custom: { label: 'Custom shape', look: 'custom', mount: 'free', seam: 'auto' },
 }
 
 export function kindInfo(part: Pick<BuilderPart, 'kind' | 'type'>): KindInfo {
