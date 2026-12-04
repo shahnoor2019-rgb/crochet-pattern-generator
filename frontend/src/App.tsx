@@ -225,7 +225,7 @@ function App() {
 
   function startOver() {
     if (!window.confirm('Start a new project? This clears your canvas, pattern, and progress.')) return
-    setParts(STARTER)
+    setParts([]) // a blank canvas (Undo brings the old parts back)
     setResults([])
     setNotes([])
     setProgress({})
