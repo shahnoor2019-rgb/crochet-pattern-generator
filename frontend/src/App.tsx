@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import { Builder } from './Builder'
 import { ShapeGraphic } from './ShapeGraphic'
@@ -7,6 +7,8 @@ import { CATEGORIES, KINDS, PRESETS } from './library'
 import type { Category, Preset } from './library'
 import { placeParts } from './surface'
 import { useStoredState } from './useStoredState'
+import { useHistory } from './useHistory'
+import type { GizmoMode } from './Preview3D'
 import { API_BASE } from './config'
 import { profileInInches } from './customShape'
 import { ProfileEditor } from './ProfileEditor'
@@ -54,13 +56,28 @@ function App() {
   const [projectSize, setProjectSize] = useStoredState('crochet.v2.size', 8)
   const [stitchesPerInch, setStitchesPerInch] = useStoredState('crochet.v2.spi', 4)
   const [rowsPerInch, setRowsPerInch] = useStoredState('crochet.v2.rpi', 4)
-  const [parts, setParts] = useStoredState<BuilderPart[]>('crochet.v2.parts', STARTER, withDefaults)
+  const [parts, setStoredParts] = useStoredState<BuilderPart[]>('crochet.v2.parts', STARTER, withDefaults)
+
+  // Every change to the parts goes through the undo history. A drag in 2D or 3D is one step:
+  // while it lasts, its updates share a key so they merge.
+  const history = useHistory(parts, setStoredParts)
+  const setParts = history.set
+  const gesture = useRef<string | null>(null)
+  const gestures = useRef(0)
+  const onGesture = (phase: 'start' | 'end') => {
+    gesture.current = phase === 'start' ? `gesture-${++gestures.current}` : null
+  }
+  const setPartsByGesture = (next: BuilderPart[]) => setParts(next, gesture.current ?? undefined)
+  const editPart = (id: number, changes: Partial<BuilderPart>) =>
+    setPartsByGesture(parts.map((p) => (p.id === id ? { ...p, ...changes } : p)))
   const [results, setResults] = useStoredState<PartPattern[]>('crochet.v2.results', [])
   const [notes, setNotes] = useStoredState<string[]>('crochet.v2.notes', [])
   const [progress, setProgress] = useStoredState<Record<string, number>>('crochet.v2.progress', {})
 
   // Not saved
   const [category, setCategory] = useState<Category>('basic')
+  const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate')
+  const [snapToSurface, setSnapToSurface] = useState(true)
   // The custom shape editor: which part it's editing (null = a new shape), or closed
   const [editing, setEditing] = useState<{ partId: number | null } | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -104,7 +121,9 @@ function App() {
 
   function updateSelected(changes: Partial<BuilderPart>) {
     if (!selected) return
-    setParts(parts.map((p) => (p.id === selected.id ? { ...p, ...changes } : p)))
+    // typing in one field merges into one undo step
+    setParts(parts.map((p) => (p.id === selected.id ? { ...p, ...changes } : p)),
+      `${selected.id}:${Object.keys(changes).sort().join(',')}`)
   }
 
   function setSize(dimension: 'width' | 'height', value: number) {
@@ -145,7 +164,21 @@ function App() {
   // Keyboard shortcuts: Cmd/Ctrl+D duplicates, Delete/Backspace deletes (not while typing)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (!selected || isTyping(e.target) || editing) return
+      if (isTyping(e.target) || editing) return
+      // Cmd/Ctrl+Z undo, Cmd/Ctrl+Shift+Z (or Ctrl+Y) redo
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) history.redo()
+        else history.undo()
+        return
+      }
+      if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        history.redo()
+        return
+      }
+      if (!selected) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
         e.preventDefault() // stop the browser's "bookmark this page"
         if (!e.repeat) duplicateSelected()
@@ -263,22 +296,42 @@ function App() {
             </label>
             <span className="hint">
               Drag to move · square = resize · circle = rotate (Shift for free) ·
-              {' '}<kbd>{MOD_KEY}</kbd>+<kbd>D</kbd> duplicate · <kbd>Delete</kbd> remove
+              {' '}<kbd>{MOD_KEY}</kbd>+<kbd>D</kbd> duplicate · <kbd>Delete</kbd> remove ·
+              {' '}<kbd>{MOD_KEY}</kbd>+<kbd>Z</kbd> undo
             </span>
-            <button className="secondary" onClick={startOver}>Start over</button>
+            <span className="undo-redo">
+              <button className="secondary" onClick={history.undo} disabled={!history.canUndo}
+                title={`Undo (${MOD_KEY}+Z)`}>↶ Undo</button>
+              <button className="secondary" onClick={history.redo} disabled={!history.canRedo}
+                title={`Redo (${MOD_KEY}+Shift+Z)`}>↷ Redo</button>
+              <button className="secondary" onClick={startOver}>Start over</button>
+            </span>
           </div>
           <div className="views">
             <figure>
               <figcaption>2D editor</figcaption>
-              <Builder parts={parts} onChange={setParts} selectedId={selectedId}
+              <Builder parts={parts} onChange={setPartsByGesture} onGesture={onGesture} selectedId={selectedId}
                 onSelect={setSelectedId} size={canvasSize} />
             </figure>
             <figure>
-              <figcaption>3D preview <span className="muted">· drag to spin, scroll to zoom</span></figcaption>
+              <figcaption className="view3d-bar">
+                <span>3D <span className="muted">· drag to spin, scroll to zoom</span></span>
+                <span className="segmented" role="group" aria-label="Gizmo">
+                  <button className={gizmoMode === 'translate' ? 'on' : ''} aria-pressed={gizmoMode === 'translate'}
+                    onClick={() => setGizmoMode('translate')}>Move</button>
+                  <button className={gizmoMode === 'rotate' ? 'on' : ''} aria-pressed={gizmoMode === 'rotate'}
+                    onClick={() => setGizmoMode('rotate')}>Rotate</button>
+                </span>
+                <label className="check">
+                  <input type="checkbox" checked={snapToSurface} onChange={(e) => setSnapToSurface(e.target.checked)} />
+                  Snap to surface
+                </label>
+              </figcaption>
               <div className="preview3d-wrap">
                 <Suspense fallback={<p className="muted preview3d-loading">Loading 3D preview…</p>}>
                   <Preview3D parts={parts} selectedId={selectedId} onSelect={setSelectedId}
-                    size={canvasSize} stitchesPerInch={stitchesPerInch} rowsPerInch={rowsPerInch} />
+                    size={canvasSize} stitchesPerInch={stitchesPerInch} rowsPerInch={rowsPerInch}
+                    mode={gizmoMode} snap={snapToSurface} onEdit={editPart} onGesture={onGesture} />
                 </Suspense>
               </div>
             </figure>
@@ -353,6 +406,22 @@ function App() {
                       onChange={(e) => {
                         const v = Number(e.target.value)
                         if (!Number.isNaN(v)) updateSelected({ depth: v })
+                      }} />
+                  </label>
+                  <label title="Tip it forward (+) or back (−) in 3D; doesn't change the pattern">
+                    Tilt fwd/back (°)
+                    <input type="number" step="15" value={selected.tiltX ?? 0}
+                      onChange={(e) => {
+                        const v = Number(e.target.value)
+                        if (!Number.isNaN(v)) updateSelected({ tiltX: v })
+                      }} />
+                  </label>
+                  <label title="Turn it to the side in 3D; doesn't change the pattern">
+                    Tilt sideways (°)
+                    <input type="number" step="15" value={selected.tiltY ?? 0}
+                      onChange={(e) => {
+                        const v = Number(e.target.value)
+                        if (!Number.isNaN(v)) updateSelected({ tiltY: v })
                       }} />
                   </label>
                   <label>

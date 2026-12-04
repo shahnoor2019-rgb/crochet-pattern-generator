@@ -1,14 +1,17 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, useThree } from '@react-three/fiber'
 import type { ThreeElements, ThreeEvent } from '@react-three/fiber'
-import { ContactShadows, OrbitControls, Outlines } from '@react-three/drei'
+import { ContactShadows, OrbitControls, Outlines, TransformControls } from '@react-three/drei'
 import * as THREE from 'three'
 import { profileOf, sampleProfile } from './customShape'
 import { kindInfo, profile, shade } from './library'
 import { FLAT, outDepth, placeParts } from './surface'
 import type { Placement } from './surface'
+import { partQuaternion, poseFromMove, poseFromRotate, snapPose } from './pose3d'
 import type { BuilderPart, ShapeType } from './types'
+
+export type GizmoMode = 'translate' | 'rotate'
 
 interface Props {
   parts: BuilderPart[]
@@ -17,6 +20,10 @@ interface Props {
   size: number            // canvas size in inches (same as the 2D builder)
   stitchesPerInch: number // only used to size the yarn texture
   rowsPerInch: number
+  mode: GizmoMode         // what the gizmo on the selected part does
+  snap: boolean           // while moving, stick the part onto the surface under the mouse
+  onEdit: (id: number, changes: Partial<BuilderPart>) => void
+  onGesture: (phase: 'start' | 'end') => void // a gizmo drag began or ended (one undo step)
 }
 
 const HIGHLIGHT = '#c0675b'
@@ -81,9 +88,10 @@ function useStitchTexture(stitchesAround: number, rows: number) {
 
 // ---------- One part ----------
 
-function PartMesh({ part, placement, selected, onSelect, spi, rpi }: {
+function PartMesh({ part, placement, selected, onSelect, spi, rpi, register }: {
   part: BuilderPart
   placement: Placement
+  register: (id: number, group: THREE.Group | null) => void
   selected: boolean
   onSelect: (id: number) => void
   spi: number
@@ -232,17 +240,13 @@ function PartMesh({ part, placement, selected, onSelect, spi, rpi }: {
 
   // 2D rotation is clockwise with y down; in 3D y points up, so it turns the other way.
   // Flat and face parts are also tilted to follow the surface they sit on.
-  const orientation = useMemo(() => {
-    const spin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (-part.rotation * Math.PI) / 180)
-    if (!placement.lie) return spin
-    // flat and face pieces face along the surface normal; a dome's axis (its local y) points along it
-    const facing = placement.lie === 'dome' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1)
-    const tilt = new THREE.Quaternion().setFromUnitVectors(facing, new THREE.Vector3(...placement.normal))
-    return placement.lie === 'dome' ? tilt : tilt.multiply(spin)
-  }, [part.rotation, placement.lie, placement.normal])
+  // Its 2D rotation, its 3D tilt, and (on a surface) turned to follow that surface
+  const orientation = useMemo(() => partQuaternion(part, placement), [part, placement])
+  const id = part.id
+  const ref = useCallback((group: THREE.Group | null) => register(id, group), [register, id])
 
   return (
-    <group position={placement.position} quaternion={orientation}>
+    <group ref={ref} position={placement.position} quaternion={orientation} userData={{ partId: id }}>
       {mesh}
     </group>
   )
@@ -313,15 +317,75 @@ function SleepyEye({ w, h, color, glow, outline, onClick }: {
 
 // ---------- The scene ----------
 
-export default function Preview3D({ parts, selectedId, onSelect, size, stitchesPerInch, rowsPerInch }: Props) {
-  const placements = useMemo(() => placeParts(parts, size), [parts, size])
+export default function Preview3D(props: Props) {
+  const { size, onSelect } = props
+  const gizmoBusy = useRef(false) // a click on the gizmo shouldn't count as a click on empty space
   return (
     <Canvas
       className="preview3d"
       camera={{ position: [0, size * 0.15, size * 1.6], fov: 35, near: 0.1, far: size * 20 }}
       dpr={[1, 2]}
-      onPointerMissed={(e) => { if (e.type === 'click') onSelect(null) }}
+      onPointerMissed={(e) => { if (e.type === 'click' && !gizmoBusy.current) onSelect(null) }}
     >
+      <Scene {...props} gizmoBusy={gizmoBusy} />
+    </Canvas>
+  )
+}
+
+function Scene({ parts, selectedId, onSelect, size, stitchesPerInch, rowsPerInch, mode, snap, onEdit, onGesture,
+  gizmoBusy }: Props & { gizmoBusy: { current: boolean } }) {
+  const placements = useMemo(() => placeParts(parts, size), [parts, size])
+  const get = useThree((state) => state.get)
+
+  // Every part's group, so the gizmo can grab the selected one and snapping can raycast the rest
+  const groups = useRef(new Map<number, THREE.Group>())
+  const [target, setTarget] = useState<THREE.Group | null>(null)
+  const register = useCallback((id: number, group: THREE.Group | null) => {
+    if (group) groups.current.set(id, group)
+    else groups.current.delete(id)
+  }, [])
+  useEffect(() => {
+    setTarget(selectedId === null ? null : groups.current.get(selectedId) ?? null)
+  }, [selectedId, parts])
+
+  const selected = parts.find((p) => p.id === selectedId)
+
+  // The gizmo moved or turned the selected part: write that back to the part
+  function onObjectChange() {
+    if (!target || !selected) return
+    const placement = placements.get(selected.id)!
+    if (mode === 'rotate') {
+      onEdit(selected.id, poseFromRotate(placement, target.quaternion))
+      return
+    }
+    if (snap) {
+      const hit = surfaceUnderPointer()
+      if (hit) {
+        onEdit(selected.id, snapPose(selected, parts, size, hit.point, hit.normal))
+        return
+      }
+    }
+    onEdit(selected.id, poseFromMove(selected, parts, size, target.position))
+  }
+
+  // The first other part under the mouse, and which way its surface faces there
+  function surfaceUnderPointer() {
+    const { raycaster, pointer, camera } = get()
+    raycaster.setFromCamera(pointer, camera)
+    const others = [...groups.current].filter(([id]) => id !== selectedId).map(([, group]) => group)
+    for (const hit of raycaster.intersectObjects(others, true)) {
+      const material = (hit.object as THREE.Mesh).material as THREE.Material | undefined
+      if (!hit.face || (material && material.transparent && material.opacity === 0)) continue // click helpers
+      const normal = hit.face.normal.clone()
+        .applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize()
+      if (normal.dot(raycaster.ray.direction) > 0) normal.negate() // the inside of an open shape
+      return { point: hit.point, normal }
+    }
+    return null
+  }
+
+  return (
+    <>
       {/* soft light: warm sky, light from the front-top, a faint fill from behind */}
       <hemisphereLight args={['#fff6ee', '#cdb8aa', 1.4]} />
       <directionalLight position={[size * 0.4, size * 0.8, size]} intensity={1.6} />
@@ -329,12 +393,22 @@ export default function Preview3D({ parts, selectedId, onSelect, size, stitchesP
 
       {parts.map((p) => (
         <PartMesh key={p.id} part={p} placement={placements.get(p.id)!} selected={p.id === selectedId}
-          onSelect={onSelect} spi={stitchesPerInch} rpi={rowsPerInch} />
+          onSelect={onSelect} spi={stitchesPerInch} rpi={rowsPerInch} register={register} />
       ))}
+
+      {/* drei turns the orbit controls (makeDefault) off while this gizmo is being dragged */}
+      {target && (
+        <TransformControls object={target} mode={mode} size={0.8}
+          onObjectChange={onObjectChange}
+          onMouseDown={() => { gizmoBusy.current = true; onGesture('start') }}
+          onMouseUp={() => { onGesture('end'); setTimeout(() => { gizmoBusy.current = false }, 0) }} />
+      )}
 
       <ContactShadows position={[0, -size / 2 - 0.02, 0]} scale={size * 1.6}
         far={size} blur={2.5} opacity={0.35} />
-      <OrbitControls makeDefault enableDamping minDistance={size * 0.4} maxDistance={size * 4} />
-    </Canvas>
+      {/* touch: one finger is for the gizmo while a part is selected, two fingers orbit and zoom */}
+      <OrbitControls makeDefault enableDamping minDistance={size * 0.4} maxDistance={size * 4}
+        touches={{ ONE: selectedId === null ? THREE.TOUCH.ROTATE : (-1 as unknown as THREE.TOUCH), TWO: THREE.TOUCH.DOLLY_ROTATE }} />
+    </>
   )
 }

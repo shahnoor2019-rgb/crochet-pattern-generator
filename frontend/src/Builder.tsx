@@ -9,6 +9,7 @@ import type { BuilderPart } from './types'
 interface Props {
   parts: BuilderPart[]
   onChange: (parts: BuilderPart[]) => void
+  onGesture?: (phase: 'start' | 'end') => void // a drag began or ended (one undo step)
   selectedId: number | null
   onSelect: (id: number | null) => void
   size: number // canvas size in inches
@@ -31,7 +32,7 @@ function sizeLabel(p: BuilderPart) {
   return p.rotation ? `${size} · ${p.rotation}°` : size
 }
 
-export function Builder({ parts, onChange, selectedId, onSelect, size }: Props) {
+export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<Drag | null>(null)
   const u = size / 40 // scales text and handles with the canvas size
@@ -46,6 +47,7 @@ export function Builder({ parts, onChange, selectedId, onSelect, size }: Props) 
   function startDrag(e: ReactPointerEvent, part: BuilderPart, mode: Drag['mode']) {
     e.stopPropagation()
     onSelect(part.id)
+    onGesture?.('start')
     const { x, y } = toInches(e)
     drag.current = { mode, id: part.id, startX: x, startY: y, original: part }
     svgRef.current?.setPointerCapture(e.pointerId)
@@ -96,6 +98,7 @@ export function Builder({ parts, onChange, selectedId, onSelect, size }: Props) 
   function endDrag(e: ReactPointerEvent) {
     if (!drag.current) return
     drag.current = null
+    onGesture?.('end')
     if (svgRef.current?.hasPointerCapture(e.pointerId)) {
       svgRef.current.releasePointerCapture(e.pointerId)
     }

@@ -11,6 +11,8 @@ export interface BuilderPart {
   height: number   // inches
   rotation: number // degrees, clockwise
   depth: number    // inches toward the viewer (negative = behind); only used by the 3D preview
+  tiltX?: number   // degrees, tipped forward (+) or back (−); 3D only, doesn't change the pattern
+  tiltY?: number   // degrees, turned to the side; 3D only
   color: string
   profile?: CustomProfile // only for drawn custom shapes (kind 'custom')
 }
