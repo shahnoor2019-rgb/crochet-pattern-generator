@@ -11,6 +11,15 @@ header p { margin: 0 0 20px; color: #7a6a62; }
 .canvas-toolbar { display: flex; justify-content: space-between; align-items: end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .hint { font-size: 0.85rem; color: #7a6a62; }
 kbd { font: inherit; font-size: 0.8em; padding: 0 4px; border: 1px solid #d9cbc1; border-bottom-width: 2px; border-radius: 4px; background: #fff; }
+.views { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 1000px) { .views { grid-template-columns: 1fr; } }
+.views figure { margin: 0; min-width: 0; }
+.views figcaption { font-size: 0.85rem; font-weight: 600; color: #5a4a42; margin-bottom: 6px; }
+.views figcaption .muted { font-weight: 400; }
+.preview3d-wrap { position: relative; aspect-ratio: 1; border: 1px solid #eadfd6; border-radius: 8px; overflow: hidden;
+  background: radial-gradient(circle at 50% 40%, #fffdfb, #f3e9e2); }
+.preview3d { position: absolute !important; inset: 0; touch-action: none; }
+.preview3d-loading { display: grid; place-items: center; height: 100%; }
 .canvas { display: block; width: 100%; aspect-ratio: 1; border: 1px solid #eadfd6; border-radius: 8px; touch-action: none; user-select: none; }
 
 .palette { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }

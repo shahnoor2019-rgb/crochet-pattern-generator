@@ -44,7 +44,7 @@ function parseRounds(lines: string[]): RoundInfo[] {
 
 interface Point { x: number; y: number }
 
-function toLocal(p: BuilderPart, world: Point): Point {
+export function toLocal(p: BuilderPart, world: Point): Point {
   const t = (p.rotation * Math.PI) / 180
   const dx = world.x - p.x
   const dy = world.y - p.y
@@ -62,7 +62,7 @@ function toWorld(p: BuilderPart, local: Point): Point {
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 
 // Is a local point inside the part's outline (grown by `grow` inches)? Matches ShapeGraphic.
-function inside(p: BuilderPart, { x, y }: Point, grow = 0): boolean {
+export function inside(p: BuilderPart, { x, y }: Point, grow = 0): boolean {
   const a = p.width / 2 + grow
   const b = p.height / 2 + grow
   switch (p.type) {

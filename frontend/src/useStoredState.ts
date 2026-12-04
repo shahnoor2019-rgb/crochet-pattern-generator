@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
 
-// Like useState, but the value is saved in the browser so it survives a refresh
-export function useStoredState<T>(key: string, initial: T) {
+// Like useState, but the value is saved in the browser so it survives a refresh.
+// `revive` can fix up older saved values (e.g. fill in a field added later).
+export function useStoredState<T>(key: string, initial: T, revive?: (saved: T) => T) {
   const [value, setValue] = useState<T>(() => {
     try {
       const saved = localStorage.getItem(key)
-      return saved ? (JSON.parse(saved) as T) : initial
+      if (!saved) return initial
+      const value = JSON.parse(saved) as T
+      return revive ? revive(value) : value
     } catch {
       return initial
     }

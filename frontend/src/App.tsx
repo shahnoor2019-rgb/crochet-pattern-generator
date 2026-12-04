@@ -1,11 +1,15 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import './App.css'
 import { Builder } from './Builder'
 import { ShapeGraphic } from './ShapeGraphic'
 import { assemblyNotes } from './assembly'
+import { placeParts } from './surface'
 import { useStoredState } from './useStoredState'
-import { aspectLock, needsHeight } from './types'
+import { aspectLock, needsHeight, withDefaults } from './types'
 import type { BuilderPart, PartPattern, ShapeType } from './types'
+
+// three.js is big, so the 3D preview loads separately after the page is up
+const Preview3D = lazy(() => import('./Preview3D'))
 
 const API_URL = 'http://localhost:8080/api/generate'
 
@@ -29,10 +33,10 @@ const SHAPES: ShapeOption[] = [
 
 // A simple bear to start with
 const STARTER: BuilderPart[] = [
-  { id: 1, name: 'Body', type: 'oval', x: 4, y: 5.75, width: 3, height: 3.5, rotation: 0, color: '#d9a184' },
-  { id: 2, name: 'Head', type: 'sphere', x: 4, y: 2.5, width: 3, height: 3, rotation: 0, color: '#e8b59a' },
-  { id: 3, name: 'Left ear', type: 'cone', x: 2.9, y: 1.1, width: 1, height: 1, rotation: -20, color: '#e8b59a' },
-  { id: 4, name: 'Right ear', type: 'cone', x: 5.1, y: 1.1, width: 1, height: 1, rotation: 20, color: '#e8b59a' },
+  { id: 1, name: 'Body', type: 'oval', x: 4, y: 5.75, width: 3, height: 3.5, rotation: 0, depth: 0, color: '#d9a184' },
+  { id: 2, name: 'Head', type: 'sphere', x: 4, y: 2.5, width: 3, height: 3, rotation: 0, depth: 0, color: '#e8b59a' },
+  { id: 3, name: 'Left ear', type: 'cone', x: 2.9, y: 1.1, width: 1, height: 1, rotation: -20, depth: 0, color: '#e8b59a' },
+  { id: 4, name: 'Right ear', type: 'cone', x: 5.1, y: 1.1, width: 1, height: 1, rotation: 20, depth: 0, color: '#e8b59a' },
 ]
 
 const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
@@ -59,7 +63,7 @@ function App() {
   const [projectSize, setProjectSize] = useStoredState('crochet.v2.size', 8)
   const [stitchesPerInch, setStitchesPerInch] = useStoredState('crochet.v2.spi', 4)
   const [rowsPerInch, setRowsPerInch] = useStoredState('crochet.v2.rpi', 4)
-  const [parts, setParts] = useStoredState<BuilderPart[]>('crochet.v2.parts', STARTER)
+  const [parts, setParts] = useStoredState<BuilderPart[]>('crochet.v2.parts', STARTER, withDefaults)
   const [results, setResults] = useStoredState<PartPattern[]>('crochet.v2.results', [])
   const [notes, setNotes] = useStoredState<string[]>('crochet.v2.notes', [])
   const [progress, setProgress] = useStoredState<Record<string, number>>('crochet.v2.progress', {})
@@ -72,6 +76,10 @@ function App() {
   const canvasSize = Math.max(2, projectSize)
   const selected = parts.find((p) => p.id === selectedId) ?? null
   const selectedLock = selected ? aspectLock(selected.type) : null
+  const hostId = useMemo(
+    () => (selected ? placeParts(parts, canvasSize).get(selected.id)?.hostId ?? null : null),
+    [parts, canvasSize, selected])
+  const selectedHost = parts.find((p) => p.id === hostId) ?? null
 
   const totalRounds = results.reduce((sum, r) => sum + r.rounds.length, 0)
   const totalDone = results.reduce(
@@ -89,6 +97,7 @@ function App() {
       width: shape.width,
       height: shape.height,
       rotation: 0,
+      depth: 0,
       color: shape.color,
     }
     setParts([...parts, part])
@@ -225,8 +234,22 @@ function App() {
             </span>
             <button className="secondary" onClick={startOver}>Start over</button>
           </div>
-          <Builder parts={parts} onChange={setParts} selectedId={selectedId}
-            onSelect={setSelectedId} size={canvasSize} />
+          <div className="views">
+            <figure>
+              <figcaption>2D editor</figcaption>
+              <Builder parts={parts} onChange={setParts} selectedId={selectedId}
+                onSelect={setSelectedId} size={canvasSize} />
+            </figure>
+            <figure>
+              <figcaption>3D preview <span className="muted">· drag to spin, scroll to zoom</span></figcaption>
+              <div className="preview3d-wrap">
+                <Suspense fallback={<p className="muted preview3d-loading">Loading 3D preview…</p>}>
+                  <Preview3D parts={parts} selectedId={selectedId} onSelect={setSelectedId}
+                    size={canvasSize} stitchesPerInch={stitchesPerInch} rowsPerInch={rowsPerInch} />
+                </Suspense>
+              </div>
+            </figure>
+          </div>
         </section>
 
         <aside>
@@ -279,12 +302,25 @@ function App() {
                         if (!Number.isNaN(v)) updateSelected({ rotation: v })
                       }} />
                   </label>
+                  <label title="How far in front of (+) or behind (−) the canvas the part sits, for the 3D preview">
+                    {selectedHost ? 'Extra depth (in)' : 'Depth (in, + front)'}
+                    <input type="number" step="0.25" value={selected.depth}
+                      onChange={(e) => {
+                        const v = Number(e.target.value)
+                        if (!Number.isNaN(v)) updateSelected({ depth: v })
+                      }} />
+                  </label>
                   <label>
                     Color
                     <input type="color" value={selected.color}
                       onChange={(e) => updateSelected({ color: e.target.value })} />
                   </label>
                 </div>
+                {selectedHost && (
+                  <p className="muted tip">
+                    In 3D this sits on the surface of {selectedHost.name}. Extra depth moves it further out (+) or in (−).
+                  </p>
+                )}
                 <div className="actions">
                   <button className="secondary" onClick={duplicateSelected}
                     title={`Duplicate (${MOD_KEY}+D)`}>Duplicate</button>

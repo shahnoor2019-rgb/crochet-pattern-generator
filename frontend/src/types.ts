@@ -9,7 +9,13 @@ export interface BuilderPart {
   width: number    // inches
   height: number   // inches
   rotation: number // degrees, clockwise
+  depth: number    // inches toward the viewer (negative = behind); only used by the 3D preview
   color: string
+}
+
+// Designs saved before a field existed are missing it; fill in the defaults
+export function withDefaults(parts: BuilderPart[]): BuilderPart[] {
+  return parts.map((p) => ({ ...p, depth: typeof p.depth === 'number' ? p.depth : 0 }))
 }
 
 export interface PartPattern {
