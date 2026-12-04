@@ -39,12 +39,22 @@ function sewn(name: string, kind: string, width: number, height: number, color: 
   return { ...limb, ...attach(limb, parent, SIZE, at) }
 }
 
-// How far the head sinks into the body, as a fraction of the head's height
-const NECK = 0.12
+// Where limbs go, the same on every animal (sides are given for the left one):
+//   arms at the shoulders, angled a little down and forward
+//   legs at the bottom front, spread apart and pointing forward so the plushie sits
+//   tails at the lower back, pointing up and out
+const ARM: Attachment = { height: 0.76, around: -72, lean: { out: 0.55, up: -1, forward: 0.3 } }
+const LEG: Attachment = { height: 0.13, around: -46, lean: { out: 0.5, up: -0.35, forward: 1 } }
+const TAIL: Attachment = { height: 0.28, around: 145, lean: { out: 1, up: 0.8 }, end: -1 }
 
-// A head sitting on top of the body, its bottom sunk into it
+// How far down the body the head's bottom reaches (0 = bottom, 1 = top): just above where the
+// arms are sewn on, so the head sits snug on the shoulders
+const NECK_GAP = 0.05
+
+// A head sitting on top of the body, sunk in down to just above the shoulders
 function headOn(body: Part, width: number, height: number, color: string): Part {
-  const y = body.y - body.height / 2 - height / 2 + NECK * height
+  const reach = ARM.height + NECK_GAP
+  const y = body.y + body.height / 2 - reach * body.height - height / 2
   return part('Head', 'roundHead', body.x, Math.round(y * 100) / 100, width, height, color)
 }
 
@@ -73,13 +83,6 @@ const DOG_FUR = '#d6a46a'
 const DOG_EARS = '#8a5a35'
 const DOG_LIGHT = '#f3e3cc'
 
-// Where limbs go, the same on every animal (sides are given for the left one):
-//   arms at the shoulders, angled a little down and forward
-//   legs at the bottom front, pointing forward so the plushie sits
-//   tails at the lower back, pointing up and out
-const ARM: Attachment = { height: 0.76, around: -72, lean: { out: 0.55, up: -1, forward: 0.3 } }
-const LEG: Attachment = { height: 0.13, around: -32, lean: { out: 0.3, up: -0.35, forward: 1 } }
-const TAIL: Attachment = { height: 0.28, around: 145, lean: { out: 1, up: 0.8 }, end: -1 }
 
 function duck(): Part[] {
   const body = part('Body', 'eggBody', 4, 5.4, 2.8, 3.0, DUCK_YELLOW)
