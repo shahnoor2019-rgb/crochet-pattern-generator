@@ -94,3 +94,26 @@ label.check { flex-direction: row; align-items: center; gap: 6px; }
 /* Template picker */
 .templates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .templates .shape-button { padding: 8px 4px; }
+
+/* Yarn & hook helper */
+.yarn-helper { text-align: left; color: #3b2f2f; }
+.yarn-helper select { width: 100%; }
+.yarn-helper label.inline { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-top: 8px; }
+.yarn-helper label.inline input { width: 5rem; }
+.yarn-helper .shopping h3 { color: #3b2f2f; }
+button.link {
+  background: none; border: none; padding: 0; color: inherit; font: inherit;
+  text-decoration: underline; cursor: pointer;
+}
+.gauge-estimate { margin: 0.75rem 0 0.25rem; }
+.gauge-estimate p { margin: 0.25rem 0; }
+details.advanced { margin: 0.5rem 0; }
+details.advanced summary { cursor: pointer; font-weight: 600; }
+.size-change {
+  margin: 0.75rem 0; padding: 0.6rem 0.75rem; border-radius: 10px;
+  background: #fff4dc; border: 1px solid #efd39a; color: #5c4320;
+}
+.size-change p { margin: 0.25rem 0 0.5rem; }
+.shopping h3 { margin: 1rem 0 0.4rem; font-size: 1rem; }
+.shopping ul { list-style: none; padding: 0; margin: 0; }
+.shopping li { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0; }

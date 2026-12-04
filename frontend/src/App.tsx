@@ -10,6 +10,9 @@ import { useStoredState } from './useStoredState'
 import { useHistory } from './useHistory'
 import { mirrorPart } from './mirror'
 import { TemplatePicker } from './TemplatePicker'
+import { YarnHelper } from './YarnHelper'
+import { DEFAULT_YARN, estimateGauge } from './yarn'
+import type { Gauge, YarnChoice } from './yarn'
 import { partsOf } from './templates'
 import type { Template } from './templates'
 import type { GizmoMode } from './Preview3D'
@@ -50,8 +53,13 @@ function isTyping(target: EventTarget | null) {
 function App() {
   // Saved in the browser (survive a refresh)
   const [projectSize, setProjectSize] = useStoredState('crochet.v2.size', 8)
+  // The yarn and hook give an estimated gauge; "Advanced" lets you enter your own instead
+  const [yarn, setYarn] = useStoredState<YarnChoice>('crochet.v2.yarn', DEFAULT_YARN,
+    (saved) => ({ ...DEFAULT_YARN, ...(saved as Partial<YarnChoice>) }))
   const [stitchesPerInch, setStitchesPerInch] = useStoredState('crochet.v2.spi', 4)
   const [rowsPerInch, setRowsPerInch] = useStoredState('crochet.v2.rpi', 4)
+  const ownGauge: Gauge = { stitchesPerInch, rowsPerInch }
+  const gauge: Gauge = yarn.ownGauge ? ownGauge : estimateGauge(yarn)
   const [parts, setStoredParts] = useStoredState<BuilderPart[]>('crochet.v2.parts', STARTER, withDefaults)
 
   // Every change to the parts goes through the undo history. A drag in 2D or 3D is one step:
@@ -67,6 +75,8 @@ function App() {
   const editPart = (id: number, changes: Partial<BuilderPart>) =>
     setPartsByGesture(parts.map((p) => (p.id === id ? { ...p, ...changes } : p)))
   const [results, setResults] = useStoredState<PartPattern[]>('crochet.v2.results', [])
+  // The gauge the generated pattern's stitches were worked out for
+  const [patternGauge, setPatternGauge] = useStoredState<Gauge | null>('crochet.v2.patternGauge', null)
   const [notes, setNotes] = useStoredState<string[]>('crochet.v2.notes', [])
   const [progress, setProgress] = useStoredState<Record<string, number>>('crochet.v2.progress', {})
 
@@ -218,6 +228,7 @@ function App() {
     if (!window.confirm('Start a new project? This clears your canvas, pattern, and progress.')) return
     setParts([]) // a blank canvas (Undo brings the old parts back)
     setResults([])
+    setPatternGauge(null)
     setNotes([])
     setProgress({})
     setSelectedId(null)
@@ -228,12 +239,10 @@ function App() {
   function startFrom(template: Template | null) {
     if (parts.length > 0 && !window.confirm('Replace your current design?')) return
     setParts(template ? partsOf(template) : [])
-    if (template) {
-      setProjectSize(template.projectSize)
-      setStitchesPerInch(template.gauge.stitchesPerInch)
-      setRowsPerInch(template.gauge.rowsPerInch)
-    }
+    // your yarn and gauge stay as they are: the template's parts are its finished size in inches
+    if (template) setProjectSize(template.projectSize)
     setResults([])
+    setPatternGauge(null)
     setNotes([])
     setProgress({})
     setSelectedId(null)
@@ -252,7 +261,7 @@ function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          gauge: { stitchesPerInch, rowsPerInch },
+          gauge,
           parts: parts.map((p) => ({
             name: p.name,
             type: p.type,
@@ -275,6 +284,7 @@ function App() {
           return note ? { ...r, rounds: [note, ...r.rounds] } : r
         }))
         setNotes(assemblyNotes(parts, patterns))
+        setPatternGauge(gauge)
       }
     } catch {
       setError('Could not reach the server. Is the backend running?')
@@ -337,7 +347,7 @@ function App() {
               <div className="preview3d-wrap">
                 <Suspense fallback={<p className="muted preview3d-loading">Loading 3D preview…</p>}>
                   <Preview3D parts={parts} selectedId={selectedId} onSelect={setSelectedId}
-                    size={canvasSize} stitchesPerInch={stitchesPerInch} rowsPerInch={rowsPerInch}
+                    size={canvasSize} stitchesPerInch={gauge.stitchesPerInch} rowsPerInch={gauge.rowsPerInch}
                     mode={gizmoMode} snap={snapToSurface} onEdit={editPart} onGesture={onGesture} />
                 </Suspense>
               </div>
@@ -465,19 +475,11 @@ function App() {
           </section>
 
           <section className="card">
-            <h2>Your gauge</h2>
-            <div className="row">
-              <label>
-                Stitches per inch
-                <input type="number" min="0.5" step="0.5" value={stitchesPerInch}
-                  onChange={(e) => setStitchesPerInch(Number(e.target.value))} />
-              </label>
-              <label>
-                Rows per inch
-                <input type="number" min="0.5" step="0.5" value={rowsPerInch}
-                  onChange={(e) => setRowsPerInch(Number(e.target.value))} />
-              </label>
-            </div>
+            <h2>Yarn &amp; hook</h2>
+            <YarnHelper yarn={yarn} onYarn={setYarn} ownGauge={ownGauge}
+              onOwnGauge={(g) => { setStitchesPerInch(g.stitchesPerInch); setRowsPerInch(g.rowsPerInch) }}
+              gauge={gauge} parts={parts} patternGauge={results.length > 0 ? patternGauge : null}
+              onKeepSize={generate} busy={loading} />
             <button className="full" onClick={generate} disabled={loading || parts.length === 0}>
               {loading ? 'Generating…' : 'Generate full pattern'}
             </button>
@@ -561,7 +563,7 @@ function App() {
         </section>
       )}
       {editing && (
-        <ProfileEditor initial={editorInitial} stitchesPerInch={stitchesPerInch} rowsPerInch={rowsPerInch}
+        <ProfileEditor initial={editorInitial} stitchesPerInch={gauge.stitchesPerInch} rowsPerInch={gauge.rowsPerInch}
           onSave={saveCustomShape} onCancel={() => setEditing(null)} />
       )}
     </main>
