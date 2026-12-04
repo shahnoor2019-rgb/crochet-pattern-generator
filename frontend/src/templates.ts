@@ -44,19 +44,23 @@ function sewn(name: string, kind: string, width: number, height: number, color: 
 //   legs at the bottom front, spread apart and pointing forward so the plushie sits
 //   tails at the lower back, pointing up and out
 const ARM: Attachment = { height: 0.76, around: -72, lean: { out: 0.55, up: -1, forward: 0.3 } }
-const LEG: Attachment = { height: 0.13, around: -46, lean: { out: 0.5, up: -0.35, forward: 1 } }
+const LEG: Attachment = { height: 0.14, around: -58, lean: { out: 0.7, up: -0.35, forward: 1 } }
 const TAIL: Attachment = { height: 0.28, around: 145, lean: { out: 1, up: 0.8 }, end: -1 }
 
-// How far down the body the head's bottom reaches (0 = bottom, 1 = top): just above where the
-// arms are sewn on, so the head sits snug on the shoulders
-const NECK_GAP = 0.05
+// How far down the body the head's bottom reaches (0 = bottom, 1 = top), measured from where
+// the arms are sewn on: negative sinks it a little past the shoulders, for a cute, snug look
+const NECK_GAP = -0.03
 
-// A head sitting on top of the body, sunk in down to just above the shoulders
+// A head sitting on top of the body, sunk in down to the shoulders
 function headOn(body: Part, width: number, height: number, color: string): Part {
   const reach = ARM.height + NECK_GAP
   const y = body.y + body.height / 2 - reach * body.height - height / 2
   return part('Head', 'roundHead', body.x, Math.round(y * 100) / 100, width, height, color)
 }
+
+// The body, standing with its bottom at `bottom` (inches down the canvas)
+const bodyOf = (kind: string, width: number, height: number, color: string, bottom: number) =>
+  part('Body', kind, 4, Math.round((bottom - height / 2) * 100) / 100, width, height, color)
 
 // A face part placed relative to the head's center, so it moves with the head
 function onFace(head: Part, name: string, kind: string, dx: number, dy: number, width: number, height: number,
@@ -85,7 +89,7 @@ const DOG_LIGHT = '#f3e3cc'
 
 
 function duck(): Part[] {
-  const body = part('Body', 'eggBody', 4, 5.4, 2.8, 3.0, DUCK_YELLOW)
+  const body = bodyOf('eggBody', 3.1, 3.3, DUCK_YELLOW, 6.9)
   const head = headOn(body, 3.0, 3.0, DUCK_YELLOW)
   return [
     // flat wings at the sides, pointed end sewn on just below the neck, angled out from the body
@@ -94,7 +98,7 @@ function duck(): Part[] {
     body,
     // flat feet under the front, heel sewn on, toes forward
     ...pair(sewn('Left foot', 'paw', 0.85, 0.75, DUCK_ORANGE, body,
-      { height: 0.07, around: -26, lean: { out: 0.2, up: -0.15, forward: 1 }, face: 'up', end: -1 })),
+      { height: 0.08, around: -42, lean: { out: 0.45, up: -0.15, forward: 1 }, face: 'up', end: -1 })),
     head,
     onFace(head, 'Beak', 'beak', 0, 0.65, 1.0, 0.55, DUCK_ORANGE),
     ...pair(onFace(head, 'Left eye', 'safetyEye', -0.6, -0.15, 0.35, 0.35, BLACK)),
@@ -102,7 +106,7 @@ function duck(): Part[] {
 }
 
 function bear(): Part[] {
-  const body = part('Body', 'pearBody', 4, 5.6, 2.6, 3.0, BEAR_FUR)
+  const body = bodyOf('pearBody', 2.9, 3.3, BEAR_FUR, 7.1)
   const head = headOn(body, 3.2, 3.2, BEAR_FUR)
   return [
     // cupped ears on the top of the head, open side forward
@@ -119,7 +123,7 @@ function bear(): Part[] {
 }
 
 function cat(): Part[] {
-  const body = part('Body', 'eggBody', 4, 5.5, 2.4, 2.8, CAT_FUR)
+  const body = bodyOf('eggBody', 2.65, 3.1, CAT_FUR, 6.9)
   const head = headOn(body, 3.0, 3.0, CAT_FUR)
   return [
     sewn('Tail', 'tail', 0.5, 2.4, CAT_FUR, body, TAIL),
@@ -136,7 +140,7 @@ function cat(): Part[] {
 }
 
 function dog(): Part[] {
-  const body = part('Body', 'eggBody', 4, 5.5, 2.4, 2.8, DOG_FUR)
+  const body = bodyOf('eggBody', 2.65, 3.1, DOG_FUR, 6.9)
   const head = headOn(body, 3.0, 3.0, DOG_FUR)
   return [
     sewn('Tail', 'tail', 0.5, 0.9, DOG_FUR, body, TAIL),

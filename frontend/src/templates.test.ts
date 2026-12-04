@@ -100,7 +100,8 @@ describe('templates', () => {
         if (/^(Left|Right) (arm|wing)$/.test(part.name)) expect(note).toMatch(new RegExp(`to Body .* on the ${side} side`))
         if (/^(Left|Right) (leg|foot)$/.test(part.name)) {
           expect(note).toMatch(/to (the bottom of )?Body/)
-          expect(note).not.toMatch(/side|back/)
+          expect(note).not.toMatch(/back/)
+          if (!note.includes('bottom of Body')) expect(note).toMatch(new RegExp(`${side} of the center front`))
         }
         if (/^(Left|Right) ear$/.test(part.name)) expect(note).toMatch(new RegExp(`to Head .* ${side} of the center front`))
         if (part.name === 'Tail') expect(note).toMatch(/to Body .* center back/)
