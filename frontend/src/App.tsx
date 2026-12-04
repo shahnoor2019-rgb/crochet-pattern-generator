@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 import { Builder } from './Builder'
 import { ShapeGraphic } from './ShapeGraphic'
@@ -35,8 +35,24 @@ const STARTER: BuilderPart[] = [
   { id: 4, name: 'Right ear', type: 'cone', x: 5.1, y: 1.1, width: 1, height: 1, rotation: 20, color: '#e8b59a' },
 ]
 
+const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
+
 const nextIdFor = (parts: BuilderPart[]) => parts.reduce((max, p) => Math.max(max, p.id), 0) + 1
 const progressKey = (result: PartPattern, index: number) => `${index}-${result.name}`
+
+// "Left ear" -> "Right ear" (and back); names without a side get "(mirrored)"
+function mirroredName(name: string) {
+  const swaps: Record<string, string> = { Left: 'Right', Right: 'Left', left: 'right', right: 'left', LEFT: 'RIGHT', RIGHT: 'LEFT' }
+  return /\b(left|right)\b/i.test(name)
+    ? name.replace(/\b(left|right)\b/gi, (side) => swaps[side] ?? side)
+    : `${name} (mirrored)`
+}
+
+// True when the user is typing somewhere, so shortcuts should stay out of the way
+function isTyping(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+}
 
 function App() {
   // Saved in the browser (survive a refresh)
@@ -95,6 +111,45 @@ function App() {
     setParts(parts.filter((p) => p.id !== selectedId))
     setSelectedId(null)
   }
+
+  function addCopy(copy: Omit<BuilderPart, 'id'>) {
+    const part = { ...copy, id: nextIdFor(parts) }
+    setParts([...parts, part])
+    setSelectedId(part.id)
+  }
+
+  function duplicateSelected() {
+    if (!selected) return
+    // Offset by half an inch so the copy is visible; go the other way near the edge
+    const shift = (v: number) => (v + 0.5 <= canvasSize ? v + 0.5 : v - 0.5)
+    addCopy({ ...selected, name: `${selected.name} copy`, x: shift(selected.x), y: shift(selected.y) })
+  }
+
+  function mirrorSelected() {
+    if (!selected) return
+    addCopy({
+      ...selected,
+      name: mirroredName(selected.name),
+      x: canvasSize - selected.x, // flip across the vertical center line
+      rotation: selected.rotation === 0 ? 0 : -selected.rotation,
+    })
+  }
+
+  // Keyboard shortcuts: Cmd/Ctrl+D duplicates, Delete/Backspace deletes (not while typing)
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (!selected || isTyping(e.target)) return
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault() // stop the browser's "bookmark this page"
+        if (!e.repeat) duplicateSelected()
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault()
+        deleteSelected()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
 
   function bringToFront() {
     if (!selected) return
@@ -164,7 +219,10 @@ function App() {
                   if (v > 0 && v <= 48) setProjectSize(v)
                 }} />
             </label>
-            <span className="hint">Drag to move · square = resize · circle = rotate (Shift for free)</span>
+            <span className="hint">
+              Drag to move · square = resize · circle = rotate (Shift for free) ·
+              {' '}<kbd>{MOD_KEY}</kbd>+<kbd>D</kbd> duplicate · <kbd>Delete</kbd> remove
+            </span>
             <button className="secondary" onClick={startOver}>Start over</button>
           </div>
           <Builder parts={parts} onChange={setParts} selectedId={selectedId}
@@ -228,6 +286,10 @@ function App() {
                   </label>
                 </div>
                 <div className="actions">
+                  <button className="secondary" onClick={duplicateSelected}
+                    title={`Duplicate (${MOD_KEY}+D)`}>Duplicate</button>
+                  <button className="secondary" onClick={mirrorSelected}
+                    title="Copy to the opposite side of the canvas">Mirror copy</button>
                   <button className="secondary" onClick={bringToFront}>Bring to front</button>
                   <button className="danger" onClick={deleteSelected}>Delete</button>
                 </div>
