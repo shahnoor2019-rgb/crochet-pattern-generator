@@ -1,8 +1,9 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import './App.css'
 import { Builder } from './Builder'
 import { ShapeGraphic } from './ShapeGraphic'
 import { assemblyNotes } from './assembly'
+import { placeParts } from './surface'
 import { useStoredState } from './useStoredState'
 import { aspectLock, needsHeight, withDefaults } from './types'
 import type { BuilderPart, PartPattern, ShapeType } from './types'
@@ -75,6 +76,10 @@ function App() {
   const canvasSize = Math.max(2, projectSize)
   const selected = parts.find((p) => p.id === selectedId) ?? null
   const selectedLock = selected ? aspectLock(selected.type) : null
+  const hostId = useMemo(
+    () => (selected ? placeParts(parts, canvasSize).get(selected.id)?.hostId ?? null : null),
+    [parts, canvasSize, selected])
+  const selectedHost = parts.find((p) => p.id === hostId) ?? null
 
   const totalRounds = results.reduce((sum, r) => sum + r.rounds.length, 0)
   const totalDone = results.reduce(
@@ -298,7 +303,7 @@ function App() {
                       }} />
                   </label>
                   <label title="How far in front of (+) or behind (−) the canvas the part sits, for the 3D preview">
-                    Depth (in, + front)
+                    {selectedHost ? 'Extra depth (in)' : 'Depth (in, + front)'}
                     <input type="number" step="0.25" value={selected.depth}
                       onChange={(e) => {
                         const v = Number(e.target.value)
@@ -311,6 +316,11 @@ function App() {
                       onChange={(e) => updateSelected({ color: e.target.value })} />
                   </label>
                 </div>
+                {selectedHost && (
+                  <p className="muted tip">
+                    In 3D this sits on the surface of {selectedHost.name}. Extra depth moves it further out (+) or in (−).
+                  </p>
+                )}
                 <div className="actions">
                   <button className="secondary" onClick={duplicateSelected}
                     title={`Duplicate (${MOD_KEY}+D)`}>Duplicate</button>

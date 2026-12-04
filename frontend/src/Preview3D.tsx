@@ -3,6 +3,8 @@ import { Canvas } from '@react-three/fiber'
 import type { ThreeEvent } from '@react-three/fiber'
 import { ContactShadows, OrbitControls, Outlines } from '@react-three/drei'
 import * as THREE from 'three'
+import { FLAT, placeParts } from './surface'
+import type { Placement } from './surface'
 import type { BuilderPart } from './types'
 
 interface Props {
@@ -14,7 +16,6 @@ interface Props {
   rowsPerInch: number
 }
 
-const FLAT = 0.1 // inches: thickness of flat circles and rectangles
 const HIGHLIGHT = '#c0675b'
 
 // ---------- A tiny procedural "stitch" texture, used as a bump map ----------
@@ -77,11 +78,11 @@ function useStitchTexture(stitchesAround: number, rows: number) {
 
 // ---------- One part ----------
 
-function PartMesh({ part, selected, onSelect, size, spi, rpi }: {
+function PartMesh({ part, placement, selected, onSelect, spi, rpi }: {
   part: BuilderPart
+  placement: Placement
   selected: boolean
   onSelect: (id: number) => void
-  size: number
   spi: number
   rpi: number
 }) {
@@ -131,7 +132,7 @@ function PartMesh({ part, selected, onSelect, size, spi, rpi }: {
     case 'halfSphere':
       // dome on a flat open edge, centered like the 2D shape
       mesh = (
-        <mesh scale={[w, 2 * h, w]} position={[0, -h / 2, 0]} onClick={click}>
+        <mesh scale={[w, 2 * h, w]} position={[0, placement.lie === 'dome' ? 0 : -h / 2, 0]} onClick={click}>
           <sphereGeometry args={[0.5, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />{material}{outline}
         </mesh>
       )
@@ -166,13 +167,19 @@ function PartMesh({ part, selected, onSelect, size, spi, rpi }: {
       )
   }
 
-  // 2D canvas: origin top-left, y down, rotation clockwise.
-  // 3D: origin at the canvas center, y up, so flip y and the rotation direction.
+  // 2D rotation is clockwise with y down; in 3D y points up, so it turns the other way.
+  // Flat parts are also tilted to lie along the surface they sit on.
+  const orientation = useMemo(() => {
+    const spin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (-part.rotation * Math.PI) / 180)
+    if (!placement.lie) return spin
+    // flat pieces face along the surface normal; a dome's axis (its local y) points along it
+    const facing = placement.lie === 'dome' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1)
+    const tilt = new THREE.Quaternion().setFromUnitVectors(facing, new THREE.Vector3(...placement.normal))
+    return placement.lie === 'dome' ? tilt : tilt.multiply(spin)
+  }, [part.rotation, placement.lie, placement.normal])
+
   return (
-    <group
-      position={[part.x - size / 2, size / 2 - part.y, part.depth]}
-      rotation={[0, 0, (-part.rotation * Math.PI) / 180]}
-    >
+    <group position={placement.position} quaternion={orientation}>
       {mesh}
     </group>
   )
@@ -181,6 +188,7 @@ function PartMesh({ part, selected, onSelect, size, spi, rpi }: {
 // ---------- The scene ----------
 
 export default function Preview3D({ parts, selectedId, onSelect, size, stitchesPerInch, rowsPerInch }: Props) {
+  const placements = useMemo(() => placeParts(parts, size), [parts, size])
   return (
     <Canvas
       className="preview3d"
@@ -194,8 +202,8 @@ export default function Preview3D({ parts, selectedId, onSelect, size, stitchesP
       <directionalLight position={[-size * 0.6, size * 0.2, -size * 0.5]} intensity={0.45} />
 
       {parts.map((p) => (
-        <PartMesh key={p.id} part={p} selected={p.id === selectedId} onSelect={onSelect}
-          size={size} spi={stitchesPerInch} rpi={rowsPerInch} />
+        <PartMesh key={p.id} part={p} placement={placements.get(p.id)!} selected={p.id === selectedId}
+          onSelect={onSelect} spi={stitchesPerInch} rpi={rowsPerInch} />
       ))}
 
       <ContactShadows position={[0, -size / 2 - 0.02, 0]} scale={size * 1.6}
