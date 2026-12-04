@@ -10,8 +10,12 @@ import { FLAT, outDepth, placeParts } from './surface'
 import type { Placement } from './surface'
 import { partQuaternion, poseFromMove, poseFromRotate, snapPose } from './pose3d'
 import type { BuilderPart, ShapeType } from './types'
+import { FIBER_LOOKS, HALO_SHELLS, useYarnTextures, whiteTexture } from './yarnTexture'
+import type { TextureQuality } from './yarnTexture'
+import type { FiberId } from './yarnData'
 
 export type GizmoMode = 'translate' | 'rotate'
+export type { TextureQuality }
 
 interface Props {
   parts: BuilderPart[]
@@ -24,71 +28,15 @@ interface Props {
   snap: boolean           // while moving, stick the part onto the surface under the mouse
   onEdit: (id: number, changes: Partial<BuilderPart>) => void
   onGesture: (phase: 'start' | 'end') => void // a gizmo drag began or ended (one undo step)
+  fiber: FiberId          // the yarn chosen in the yarn helper: how the surface looks
+  quality: TextureQuality // low: smaller textures and fewer halo shells, for phones
 }
 
 const HIGHLIGHT = '#c0675b'
 
-// ---------- A tiny procedural "stitch" texture, used as a bump map ----------
-
-let stitchCanvas: HTMLCanvasElement | null = null
-
-// One tile = one single crochet stitch: a "V" of two yarn legs, with fuzzy noise on top
-function stitchImage() {
-  if (stitchCanvas) return stitchCanvas
-  const s = 64
-  const canvas = document.createElement('canvas')
-  canvas.width = s
-  canvas.height = s
-  const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#404040' // the gaps between stitches sit low
-  ctx.fillRect(0, 0, s, s)
-
-  // the two legs of the V, lighter = raised
-  for (const side of [-1, 1]) {
-    const leg = ctx.createRadialGradient(0, 0, 1, 0, 0, s * 0.3)
-    leg.addColorStop(0, '#f0f0f0')
-    leg.addColorStop(1, '#505050')
-    ctx.save()
-    ctx.translate(s / 2 + (side * s) / 5, s / 2)
-    ctx.rotate((side * -28 * Math.PI) / 180)
-    ctx.scale(0.55, 1.25)
-    ctx.fillStyle = leg
-    ctx.beginPath()
-    ctx.arc(0, 0, s * 0.3, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-  }
-
-  // fuzz
-  const img = ctx.getImageData(0, 0, s, s)
-  for (let i = 0; i < img.data.length; i += 4) {
-    const n = (Math.random() - 0.5) * 40
-    img.data[i] += n
-    img.data[i + 1] += n
-    img.data[i + 2] += n
-  }
-  ctx.putImageData(img, 0, 0)
-  stitchCanvas = canvas
-  return canvas
-}
-
-// A copy of the stitch texture, repeated to roughly match the real number of stitches and rows
-function useStitchTexture(stitchesAround: number, rows: number) {
-  const texture = useMemo(() => {
-    const t = new THREE.CanvasTexture(stitchImage())
-    t.wrapS = THREE.RepeatWrapping
-    t.wrapT = THREE.RepeatWrapping
-    t.anisotropy = 4
-    t.repeat.set(Math.max(1, Math.round(stitchesAround)), Math.max(1, Math.round(rows)))
-    return t
-  }, [stitchesAround, rows])
-  useEffect(() => () => texture.dispose(), [texture])
-  return texture
-}
-
 // ---------- One part ----------
 
-function PartMesh({ part, placement, selected, onSelect, spi, rpi, register }: {
+function PartMesh({ part, placement, selected, onSelect, spi, rpi, register, fiber, quality }: {
   part: BuilderPart
   placement: Placement
   register: (id: number, group: THREE.Group | null) => void
@@ -96,6 +44,8 @@ function PartMesh({ part, placement, selected, onSelect, spi, rpi, register }: {
   onSelect: (id: number) => void
   spi: number
   rpi: number
+  fiber: FiberId
+  quality: TextureQuality
 }) {
   const { type, width: w, height: h, color } = part
   const look = kindInfo(part).look
@@ -106,7 +56,8 @@ function PartMesh({ part, placement, selected, onSelect, spi, rpi, register }: {
   const along = type === 'sphere' || type === 'oval' ? (Math.PI / 2) * h * rpi
     : type === 'halfSphere' ? (Math.PI / 4) * w * rpi
     : h * rpi
-  const bump = useStitchTexture(around, along)
+  const feel = FIBER_LOOKS[fiber] // how the yarn looks (look is the part's shape)
+  const textures = useYarnTextures(fiber, quality, around, along)
   const drawn = part.kind === 'custom' ? profileOf(part) : null
   const lathe = useMemo(() => drawn
     // the drawn outline, top to bottom; LatheGeometry wants (radius, height) with y up
@@ -120,17 +71,45 @@ function PartMesh({ part, placement, selected, onSelect, spi, rpi, register }: {
   }
 
   const glow = { emissive: selected ? HIGHLIGHT : '#000000', emissiveIntensity: selected ? 0.12 : 0 }
+  // The yarn: matte with "V" stitches (acrylic, wool), crisper with a little gloss (cotton), or
+  // plush with a velvety sheen and hardly any stitches showing (chenille, velvet). The key makes
+  // a new material when the maps change, so three.js rebuilds its shader.
   const yarn = (tint = color, side: THREE.Side = THREE.FrontSide) => (
-    <meshPhysicalMaterial color={tint} roughness={0.95} sheen={1} sheenRoughness={0.5} sheenColor={tint}
-      bumpMap={bump} bumpScale={1} side={side} {...glow} />
+    <meshPhysicalMaterial key={`${fiber}-${quality}`} color={tint} roughness={feel.roughness}
+      sheen={feel.sheen} sheenRoughness={feel.sheenRoughness} sheenColor={shade(tint, feel.sheenLift)}
+      clearcoat={feel.clearcoat} clearcoatRoughness={0.55}
+      bumpMap={textures.bump} bumpScale={feel.relief}
+      normalMap={textures.normal} normalScale={new THREE.Vector2(feel.relief, feel.relief)}
+      side={side} {...glow} />
   )
   const outline = selected && <Outlines screenspace thickness={3} color={HIGHLIGHT} />
 
   // One clickable mesh: geometry + material (+ the selection outline)
   type MeshProps = Omit<ThreeElements['mesh'], 'children'>
-  const solid = (geometry: ReactNode, props: MeshProps = {}, material: ReactNode = yarn()) => (
-    <mesh {...props} onClick={click}>{geometry}{material}{outline}</mesh>
+  // Plain yarn pieces get the mohair halo: see-through shells pushed out along the surface,
+  // each showing fewer of the loose fibers, so they thin out like real fuzz
+  const solid = (geometry: ReactNode, props: MeshProps = {}, material?: ReactNode) => (
+    <>
+      <mesh {...props} onClick={click}>{geometry}{material ?? yarn()}{outline}</mesh>
+      {!material && textures.fuzz && halo(geometry, props)}
+    </>
   )
+  function halo(geometry: ReactNode, props: MeshProps) {
+    const shells = HALO_SHELLS[quality]
+    // displacement is measured before the mesh is scaled, so undo the scale
+    const s = props.scale
+    const unit = Array.isArray(s) ? (Number(s[0]) + Number(s[1]) + Number(s[2])) / 3 : typeof s === 'number' ? s : 1
+    return Array.from({ length: shells }, (_, i) => {
+      const t = (i + 1) / shells
+      return (
+        <mesh key={i} {...props} raycast={() => null}>
+          {geometry}
+          <meshStandardMaterial color={shade(color, 0.04 + 0.08 * t)} roughness={1} alphaMap={textures.fuzz}
+            alphaTest={0.25 + 0.6 * t} displacementMap={whiteTexture()} displacementScale={(feel.halo * t) / unit} />
+        </mesh>
+      )
+    })
+  }
   // A detail that isn't selectable on its own (highlights, paw pads)
   const detail = (geometry: ReactNode, props: MeshProps, material: ReactNode) => (
     <mesh {...props} onClick={click}>{geometry}{material}</mesh>
@@ -324,7 +303,7 @@ export default function Preview3D(props: Props) {
     <Canvas
       className="preview3d"
       camera={{ position: [0, size * 0.15, size * 1.6], fov: 35, near: 0.1, far: size * 20 }}
-      dpr={[1, 2]}
+      dpr={props.quality === 'high' ? [1, 2] : [1, 1.25]}
       onPointerMissed={(e) => { if (e.type === 'click' && !gizmoBusy.current) onSelect(null) }}
     >
       <Scene {...props} gizmoBusy={gizmoBusy} />
@@ -333,7 +312,7 @@ export default function Preview3D(props: Props) {
 }
 
 function Scene({ parts, selectedId, onSelect, size, stitchesPerInch, rowsPerInch, mode, snap, onEdit, onGesture,
-  gizmoBusy }: Props & { gizmoBusy: { current: boolean } }) {
+  fiber, quality, gizmoBusy }: Props & { gizmoBusy: { current: boolean } }) {
   const placements = useMemo(() => placeParts(parts, size), [parts, size])
   const get = useThree((state) => state.get)
 
@@ -393,7 +372,7 @@ function Scene({ parts, selectedId, onSelect, size, stitchesPerInch, rowsPerInch
 
       {parts.map((p) => (
         <PartMesh key={p.id} part={p} placement={placements.get(p.id)!} selected={p.id === selectedId}
-          onSelect={onSelect} spi={stitchesPerInch} rpi={rowsPerInch} register={register} />
+          onSelect={onSelect} spi={stitchesPerInch} rpi={rowsPerInch} register={register} fiber={fiber} quality={quality} />
       ))}
 
       {/* drei turns the orbit controls (makeDefault) off while this gizmo is being dragged */}

@@ -11,11 +11,13 @@ import { useHistory } from './useHistory'
 import { mirrorPart } from './mirror'
 import { TemplatePicker } from './TemplatePicker'
 import { YarnHelper } from './YarnHelper'
-import { DEFAULT_YARN, estimateGauge } from './yarn'
+import { AbbreviationList, MaterialsList, PrintView } from './PatternDocument'
+import { abbreviationsFor, materialsFor } from './materials'
+import { DEFAULT_YARN, describeGauge, designSize, estimateGauge, hookLabel } from './yarn'
 import type { Gauge, YarnChoice } from './yarn'
 import { partsOf } from './templates'
 import type { Template } from './templates'
-import type { GizmoMode } from './Preview3D'
+import type { GizmoMode, TextureQuality } from './Preview3D'
 import { API_BASE } from './config'
 import { profileInInches } from './customShape'
 import { ProfileEditor } from './ProfileEditor'
@@ -59,7 +61,8 @@ function App() {
   const [stitchesPerInch, setStitchesPerInch] = useStoredState('crochet.v2.spi', 4)
   const [rowsPerInch, setRowsPerInch] = useStoredState('crochet.v2.rpi', 4)
   const ownGauge: Gauge = { stitchesPerInch, rowsPerInch }
-  const gauge: Gauge = yarn.ownGauge ? ownGauge : estimateGauge(yarn)
+  const gauge: Gauge = useMemo(() => (yarn.ownGauge ? { stitchesPerInch, rowsPerInch } : estimateGauge(yarn)),
+    [yarn, stitchesPerInch, rowsPerInch])
   const [parts, setStoredParts] = useStoredState<BuilderPart[]>('crochet.v2.parts', STARTER, withDefaults)
 
   // Every change to the parts goes through the undo history. A drag in 2D or 3D is one step:
@@ -89,6 +92,11 @@ function App() {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [printing, setPrinting] = useState(false)
+  const [patternName, setPatternName] = useStoredState('crochet.v2.patternName', 'My amigurumi')
+  // Lighter yarn textures for phones and older laptops
+  const [textureQuality, setTextureQuality] = useStoredState<TextureQuality>('crochet.v2.textureQuality',
+    window.matchMedia?.('(pointer: coarse)').matches ? 'low' : 'high')
 
   const canvasSize = Math.max(2, projectSize)
   const selected = parts.find((p) => p.id === selectedId) ?? null
@@ -97,6 +105,16 @@ function App() {
     () => (selected ? placeParts(parts, canvasSize).get(selected.id)?.hostId ?? null : null),
     [parts, canvasSize, selected])
   const selectedHost = parts.find((p) => p.id === hostId) ?? null
+
+  // The materials list and abbreviations at the top of the generated pattern
+  const materials = useMemo(() => materialsFor(parts, gauge, yarn), [parts, gauge, yarn])
+  const abbreviations = useMemo(() => abbreviationsFor(results), [results])
+  const workedAt = patternGauge ?? gauge
+  const patternSummary = [
+    `Finished size: about ${Math.round(designSize(parts).height * 2) / 2}" tall`,
+    `Gauge: ${describeGauge(workedAt)} (${workedAt.stitchesPerInch * 4} sc = 4"), worked tightly on a ${hookLabel(yarn.hookMm)} hook ` +
+      'so the stuffing doesn\'t show',
+  ]
 
   const totalRounds = results.reduce((sum, r) => sum + r.rounds.length, 0)
   const totalDone = results.reduce(
@@ -343,12 +361,19 @@ function App() {
                   <input type="checkbox" checked={snapToSurface} onChange={(e) => setSnapToSurface(e.target.checked)} />
                   Snap to surface
                 </label>
+                <span className="segmented" role="group" aria-label="Texture quality" title="Texture quality: Low runs smoother on phones and older laptops">
+                  <button className={textureQuality === 'low' ? 'on' : ''} aria-pressed={textureQuality === 'low'}
+                    onClick={() => setTextureQuality('low')}>Low</button>
+                  <button className={textureQuality === 'high' ? 'on' : ''} aria-pressed={textureQuality === 'high'}
+                    onClick={() => setTextureQuality('high')}>High</button>
+                </span>
               </figcaption>
               <div className="preview3d-wrap">
                 <Suspense fallback={<p className="muted preview3d-loading">Loading 3D preview…</p>}>
                   <Preview3D parts={parts} selectedId={selectedId} onSelect={setSelectedId}
                     size={canvasSize} stitchesPerInch={gauge.stitchesPerInch} rowsPerInch={gauge.rowsPerInch}
-                    mode={gizmoMode} snap={snapToSurface} onEdit={editPart} onGesture={onGesture} />
+                    mode={gizmoMode} snap={snapToSurface} onEdit={editPart} onGesture={onGesture}
+                    fiber={yarn.fiber} quality={textureQuality} />
                 </Suspense>
               </div>
             </figure>
@@ -491,6 +516,19 @@ function App() {
       {results.length > 0 && (
         <section className="results">
           <article className="card">
+            <div className="card-head">
+              <h2>Materials</h2>
+              <button onClick={() => setPrinting(true)}>🖨️ Print / Save as PDF</button>
+            </div>
+            <MaterialsList materials={materials} />
+          </article>
+
+          <article className="card">
+            <h2>Abbreviations</h2>
+            <AbbreviationList abbreviations={abbreviations} />
+          </article>
+
+          <article className="card">
             <h2>Progress</h2>
             <div className="progress">
               <div className="progress-bar" style={{ width: `${(totalDone / totalRounds) * 100}%` }} />
@@ -565,6 +603,10 @@ function App() {
       {editing && (
         <ProfileEditor initial={editorInitial} stitchesPerInch={gauge.stitchesPerInch} rowsPerInch={gauge.rowsPerInch}
           onSave={saveCustomShape} onCancel={() => setEditing(null)} />
+      )}
+      {printing && results.length > 0 && (
+        <PrintView title={patternName} onTitle={setPatternName} summary={patternSummary} materials={materials}
+          abbreviations={abbreviations} parts={parts} results={results} notes={notes} onClose={() => setPrinting(false)} />
       )}
     </main>
   )

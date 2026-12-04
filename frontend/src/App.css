@@ -117,3 +117,52 @@ details.advanced summary { cursor: pointer; font-weight: 600; }
 .shopping h3 { margin: 1rem 0 0.4rem; font-size: 1rem; }
 .shopping ul { list-style: none; padding: 0; margin: 0; }
 .shopping li { display: flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0; }
+
+/* Materials and abbreviations */
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.card-head h2 { margin: 0; }
+.materials { text-align: left; }
+.materials h4 { margin: 12px 0 4px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: #7a6a62; }
+.materials ul { list-style: none; margin: 0; padding: 0; }
+.materials li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.abbreviations { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 20px; margin: 0; text-align: left; }
+.abbreviations div { display: flex; gap: 10px; }
+.abbreviations dt { font-weight: 700; min-width: 4.2em; }
+.abbreviations dd { margin: 0; }
+
+/* Print view: a clean document over the app; printing prints only this */
+.print-view { position: fixed; inset: 0; z-index: 50; overflow: auto; background: #ece6e0; color-scheme: light; }
+.print-toolbar {
+  position: sticky; top: 0; z-index: 1; display: flex; gap: 10px; align-items: end; flex-wrap: wrap;
+  padding: 12px 20px; background: #fffdfb; border-bottom: 1px solid #e4d8cf;
+}
+.print-toolbar label { flex: 1 1 220px; text-align: left; color: #3b2f2f; }
+.print-page {
+  max-width: 7.5in; margin: 24px auto; padding: 0.6in 0.7in; background: white; color: #222;
+  text-align: left; font: 11pt/1.45 Georgia, 'Times New Roman', serif; box-shadow: 0 2px 14px rgba(0, 0, 0, 0.12);
+}
+.print-page h1, .print-page h2 { font-family: inherit; }
+.print-page h1 { font-size: 22pt; margin: 0 0 6px; color: #222; }
+.print-page h2 {
+  font-size: 13pt; margin: 22px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #ccc; color: #222;
+  display: flex; align-items: center; gap: 8px; break-after: avoid;
+}
+.print-page .materials h4 { color: #555; }
+.print-page ol { margin: 4px 0; padding-left: 1.6em; }
+.print-page li { margin: 1px 0; }
+.print-summary { margin: 0; color: #444; }
+.print-note { font-size: 9.5pt; color: #555; margin: 4px 0; }
+.print-count { font-weight: normal; font-size: 10pt; color: #777; }
+.print-part { break-inside: avoid-page; }
+
+@media print {
+  @page { margin: 0.6in; }
+  body.printing { background: white; }
+  body.printing #root { border: none; width: auto; min-height: 0; }
+  body.printing .app { max-width: none; padding: 0; }
+  body.printing .app > :not(.print-view) { display: none !important; }
+  body.printing .print-view { position: static; overflow: visible; background: white; }
+  body.printing .print-toolbar { display: none; }
+  body.printing .print-page { max-width: none; margin: 0; padding: 0; box-shadow: none; }
+  .dot { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
