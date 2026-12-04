@@ -1,10 +1,15 @@
 import { fractionAlong, profileOf, radiusAtHeight } from './customShape'
 import { kindInfo } from './library'
+import { add, solidOf, turnOf } from './shape3d'
+import type { Vec } from './shape3d'
+import { placeParts } from './surface'
+import type { Placement } from './surface'
 import type { BuilderPart, PartPattern } from './types'
 
 const TOLERANCE = 0.1 // inches: parts this close count as touching
 const BEHIND = -0.25  // inches of depth: parts set further back than this go on the back (tails)
 const SAMPLES = 32 // grid samples across each part when finding where parts meet
+const SIDE = (50 * Math.PI) / 180 // this far round from the front or back counts as the side
 
 // Half the width/height of the box around a part, taking rotation into account
 export function boundingHalfSize(p: BuilderPart) {
@@ -224,17 +229,21 @@ function placeOn(big: BuilderPart, rounds: RoundInfo[], spots: Spot[], behind = 
   }
 
   const angles = spots.map((s) => s.angle ?? 0)
-  if (Math.min(...angles) < -1.2 && Math.max(...angles) > 1.2) {
+  if (!behind && Math.min(...angles) < -1.2 && Math.max(...angles) > 1.2) {
     return { text: `${onto}, all the way around` }
   }
   const offset = Math.round(spots.reduce((sum, s) => sum + (s.aroundSts ?? 0), 0) / spots.length)
+  // Halfway round, on the side, say so too
+  const mean = Math.abs(angles.reduce((sum, a) => sum + a, 0) / angles.length)
+  const flank = mean > SIDE && mean < Math.PI - SIDE
+    ? `on the ${offset < 0 === !behind ? 'left' : 'right'} side, ` : ''
   // Seen from behind, the canvas's right is on your left
-  const side = behind
+  const side = flank + (behind
     ? (offset === 0 ? 'at the center back'
       : `${stitchWord(Math.abs(offset))} ${offset < 0 ? 'right' : 'left'} of the center back (looking at the back)`)
     : offset === 0
       ? 'at the center front'
-      : `${stitchWord(Math.abs(offset))} ${offset < 0 ? 'left' : 'right'} of the center front`
+      : `${stitchWord(Math.abs(offset))} ${offset < 0 ? 'left' : 'right'} of the center front`)
   return { text: `${onto}, ${side}`, offset }
 }
 
@@ -272,7 +281,56 @@ interface Join {
   roundsOnBig: [number, number]
 }
 
-function findJoin(a: BuilderPart, b: BuilderPart, ra: RoundInfo[], rb: RoundInfo[]): Join | null {
+// ---------- Limbs in 3D ----------
+
+// Parts you can find a spot on all the way round (front, sides and back)
+const ROUND_TYPES = ['sphere', 'oval', 'cylinder', 'cone', 'halfSphere']
+
+// Ears, limbs, tails and wings stick out of a part, and from the front only the 2D outline shows
+// where they meet: an arm on the side looks like it's near the front. Their real 3D pose says
+// where they're sewn on, so find the edge that goes into the big part, all round it.
+// Returns spots measured from the center front, or from the center back for parts at the back.
+function sewnIn3D(small: BuilderPart, big: BuilderPart, bigRounds: RoundInfo[],
+  placements: Map<number, Placement>): { spots: Spot[]; behind: boolean } | null {
+  const ps = placements.get(small.id)
+  const pb = placements.get(big.id)
+  if (!ps || !pb || pb.lie !== null || kindInfo(small).mount !== 'none') return null
+  if (!ROUND_TYPES.includes(big.type) && big.kind !== 'custom') return null
+
+  // the small part's open edge as a ring, in the big part's own frame
+  const small3D = turnOf(small)
+  const big3D = turnOf(big)
+  const bigSolid = solidOf(big, pb)
+  const inBig = (v: Vec) => big3D.back(add(add(small3D.to(v), ps.position), pb.position.map((c) => -c) as Vec))
+  const { min, max } = solidOf(small, ps)
+  const [rx, rz, cz] = [(max[0] - min[0]) / 2, (max[2] - min[2]) / 2, (max[2] + min[2]) / 2]
+  const ring = (end: number) => Array.from({ length: 24 }, (_, k): Vec => {
+    const t = (k / 24) * 2 * Math.PI
+    return inBig([rx * Math.cos(t), end * (small.height / 2 - 0.2 * small.width), cz + rz * Math.sin(t)])
+  })
+  // the end that's sewn on is the one sunk into the big part
+  const sunk = (points: Vec[]) => points.filter((p) => bigSolid.contains(p)).length
+  const [top, bottom] = [ring(1), ring(-1)]
+  const edge = sunk(top) >= sunk(bottom) ? top : bottom
+  if (sunk(edge) === 0) return null
+
+  // the round from the height; how far round from the angle (0 = center front, + toward the canvas's right)
+  const front = edge.map(([x, , z]) => Math.atan2(x, z))
+  const middle = Math.atan2(front.reduce((s, a) => s + Math.sin(a), 0), front.reduce((s, a) => s + Math.cos(a), 0))
+  // parts drawn flat on the canvas sit right at the side, so only count clearly-behind ones as at the back
+  const behind = Math.abs(middle) > Math.PI / 2 + SIDE / 2.5
+  const spots = edge.map(([, y], k) => {
+    const { index } = locate(big, bigRounds, { x: 0, y: -y })
+    const a = front[k]
+    // from the back, the canvas's right is still positive (it's on your left as you look)
+    const angle = behind ? Math.sign(a) * (Math.PI - Math.abs(a)) : a
+    return { index, angle, aroundSts: (angle / (2 * Math.PI)) * bigRounds[index].stitches }
+  })
+  return { spots, behind }
+}
+
+function findJoin(a: BuilderPart, b: BuilderPart, ra: RoundInfo[], rb: RoundInfo[],
+  placements: Map<number, Placement>): Join | null {
   const smallFirst = a.width * a.height <= b.width * b.height
   const [small, big] = smallFirst ? [a, b] : [b, a]
   const [smallRounds, bigRounds] = smallFirst ? [ra, rb] : [rb, ra]
@@ -302,8 +360,10 @@ function findJoin(a: BuilderPart, b: BuilderPart, ra: RoundInfo[], rb: RoundInfo
   const edge = onBig.filter((_, k) => onSmall[k].index === last)
   const seam = openEnded && edge.length > 0 ? edge : onBig
 
-  const place = placeOn(big, bigRounds, seam, small.depth < BEHIND)
-  const { lo, hi } = roundRange(bigRounds, seam)
+  const in3D = sewnIn3D(small, big, bigRounds, placements)
+  const where = in3D?.spots ?? seam
+  const place = placeOn(big, bigRounds, where, in3D ? in3D.behind : small.depth < BEHIND)
+  const { lo, hi } = roundRange(bigRounds, where)
   return {
     small,
     big,
@@ -320,12 +380,14 @@ export function assemblyNotes(parts: BuilderPart[], patterns: PartPattern[]): st
   const appendage = (i: number) => kindInfo(parts[i]).mount === 'none'
   const joined = (i: number, j: number) => !(appendage(i) && appendage(j)) &&
     (hosts[i] === j || hosts[j] === i || (hosts[i] === null && hosts[j] === null))
+  // Where parts sit in 3D, relative to each other (so the canvas size doesn't matter)
+  const placements = placeParts(parts, 0)
   const joins: Join[] = []
   for (let i = 0; i < parts.length; i++) {
     for (let j = i + 1; j < parts.length; j++) {
       if (!boxesTouch(parts[i], parts[j])) continue
       if (!joined(i, j)) continue
-      const join = findJoin(parts[i], parts[j], rounds[i], rounds[j])
+      const join = findJoin(parts[i], parts[j], rounds[i], rounds[j], placements)
       if (join) joins.push(join)
     }
   }

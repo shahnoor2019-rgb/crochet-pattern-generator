@@ -1,3 +1,5 @@
+import { attach } from './attach'
+import type { Attachment } from './attach'
 import { PRESETS } from './library'
 import { mirrorPart } from './mirror'
 import type { BuilderPart } from './types'
@@ -18,30 +20,33 @@ export interface Template {
 const SIZE = 8
 const GAUGE = { stitchesPerInch: 4, rowsPerInch: 4 }
 
-type Part = Omit<BuilderPart, 'id' | 'type'>
+type Part = Omit<BuilderPart, 'id'>
 type Extra = Partial<Pick<BuilderPart, 'rotation' | 'depth' | 'tiltX' | 'tiltY'>>
 
-// A library part: its basic shape comes from the palette preset for that kind.
-// Depth: face parts sit on the surface by themselves (0); arms and legs come forward a little,
-// tails go behind.
+// A library part; its basic shape comes from the palette preset for that kind
 function part(name: string, kind: string, x: number, y: number, width: number, height: number,
   color: string, extra: Extra = {}): Part {
-  return { name, kind, x, y, width, height, color, rotation: 0, depth: 0, ...extra }
+  const preset = PRESETS.find((preset) => preset.kind === kind)
+  if (!preset) throw new Error(`Unknown part kind in a template: ${kind}`)
+  return { name, kind, type: preset.type, x, y, width, height, color, rotation: 0, depth: 0, ...extra }
 }
 
-// Left parts are drawn once; the right one is the mirror image
+// A limb, ear, tail or wing sewn onto `parent`: where it sits, how deep and which way it
+// points are all worked out from the parent's 3D shape (see attach.ts)
+function sewn(name: string, kind: string, width: number, height: number, color: string,
+  parent: Part, at: Attachment): Part {
+  const limb = part(name, kind, 0, 0, width, height, color)
+  return { ...limb, ...attach(limb, parent, SIZE, at) }
+}
+
+// Left parts are made once; the right one is the mirror image
 const pair = (left: Part): Part[] => [left, mirrorPart(left as BuilderPart, SIZE)]
 
 // Parts are listed back to front: later ones are drawn on top in 2D
-function build(parts: Part[]): BuilderPart[] {
-  return parts.map((p, i) => {
-    const preset = PRESETS.find((preset) => preset.kind === p.kind)
-    if (!preset) throw new Error(`Unknown part kind in a template: ${p.kind}`)
-    return { ...p, id: i + 1, type: preset.type }
-  })
-}
+const build = (parts: Part[]): BuilderPart[] => parts.map((p, i) => ({ ...p, id: i + 1 }))
 
 const BLACK = '#1d1714'
+const BROWN_NOSE = '#3b2a24'
 
 const BEAR_FUR = '#b98a5e'
 const BEAR_LIGHT = '#f1dcc0'
@@ -53,79 +58,91 @@ const DOG_FUR = '#d6a46a'
 const DOG_EARS = '#8a5a35'
 const DOG_LIGHT = '#f3e3cc'
 
+// Where limbs go, the same on every animal (sides are given for the left one):
+//   arms at the shoulders, angled a little down and forward
+//   legs at the bottom front, pointing forward so the plushie sits
+//   tails at the lower back, pointing up and out
+const ARM: Attachment = { height: 0.76, around: -72, lean: { out: 0.55, up: -1, forward: 0.3 } }
+const LEG: Attachment = { height: 0.13, around: -32, lean: { out: 0.3, up: -0.35, forward: 1 } }
+const TAIL: Attachment = { height: 0.28, around: 145, lean: { out: 1, up: 0.8 }, end: -1 }
+
+function duck(): Part[] {
+  const body = part('Body', 'eggBody', 4, 5.4, 2.8, 3.0, DUCK_YELLOW)
+  const head = part('Head', 'roundHead', 4, 2.55, 3.0, 3.0, DUCK_YELLOW)
+  return [
+    // flat wings at the sides, pointed end sewn on just below the neck, angled out from the body
+    ...pair(sewn('Left wing', 'wing', 0.8, 1.4, DUCK_YELLOW, body,
+      { height: 0.68, around: -86, lean: { out: 0.9, up: -1, forward: -0.15 }, face: 'front' })),
+    body,
+    // flat feet under the front, heel sewn on, toes forward
+    ...pair(sewn('Left foot', 'paw', 0.85, 0.75, DUCK_ORANGE, body,
+      { height: 0.07, around: -26, lean: { out: 0.2, up: -0.15, forward: 1 }, face: 'up', end: -1 })),
+    head,
+    part('Beak', 'beak', 4, 3.2, 1.0, 0.55, DUCK_ORANGE),
+    ...pair(part('Left eye', 'safetyEye', 3.4, 2.4, 0.35, 0.35, BLACK)),
+  ]
+}
+
+function bear(): Part[] {
+  const body = part('Body', 'pearBody', 4, 5.6, 2.6, 3.0, BEAR_FUR)
+  const head = part('Head', 'roundHead', 4, 2.6, 3.2, 3.2, BEAR_FUR)
+  return [
+    // cupped ears on the top of the head, open side forward
+    ...pair(sewn('Left ear', 'roundEar', 1.0, 0.85, BEAR_FUR, head,
+      { height: 0.86, around: -72, lean: { out: 1, up: 0.25 }, face: 'front', end: -1 })),
+    body,
+    ...pair(sewn('Left arm', 'arm', 0.7, 1.5, BEAR_FUR, body, ARM)),
+    ...pair(sewn('Left leg', 'leg', 0.9, 1.1, BEAR_FUR, body, LEG)),
+    head,
+    part('Muzzle', 'muzzle', 4, 3.35, 1.4, 1.0, BEAR_LIGHT),
+    part('Nose', 'nose', 4, 3.1, 0.5, 0.35, BROWN_NOSE),
+    ...pair(part('Left eye', 'safetyEye', 3.4, 2.5, 0.35, 0.35, BLACK)),
+  ]
+}
+
+function cat(): Part[] {
+  const body = part('Body', 'eggBody', 4, 5.5, 2.4, 2.8, CAT_FUR)
+  const head = part('Head', 'roundHead', 4, 2.6, 3.0, 3.0, CAT_FUR)
+  return [
+    sewn('Tail', 'tail', 0.5, 2.4, CAT_FUR, body, TAIL),
+    // pointy ears on the top of the head, flat side forward
+    ...pair(sewn('Left ear', 'pointyEar', 0.9, 1.0, CAT_FUR, head,
+      { height: 0.86, around: -62, lean: { out: 1, up: 0.35 }, face: 'front', end: -1 })),
+    body,
+    ...pair(sewn('Left arm', 'arm', 0.6, 1.4, CAT_FUR, body, ARM)),
+    ...pair(sewn('Left leg', 'leg', 0.8, 1.0, CAT_FUR, body, LEG)),
+    head,
+    part('Nose', 'nose', 4, 3.05, 0.4, 0.3, CAT_PINK),
+    ...pair(part('Left eye', 'sleepyEye', 3.35, 2.65, 0.55, 0.18, BLACK)),
+  ]
+}
+
+function dog(): Part[] {
+  const body = part('Body', 'eggBody', 4, 5.5, 2.4, 2.8, DOG_FUR)
+  const head = part('Head', 'roundHead', 4, 2.6, 3.0, 3.0, DOG_FUR)
+  return [
+    sewn('Tail', 'tail', 0.5, 0.9, DOG_FUR, body, TAIL),
+    body,
+    ...pair(sewn('Left arm', 'arm', 0.6, 1.4, DOG_FUR, body, ARM)),
+    ...pair(sewn('Left leg', 'leg', 0.8, 1.0, DOG_FUR, body, LEG)),
+    head,
+    // floppy ears sewn on at the top of the sides of the head and hanging down
+    ...pair(sewn('Left ear', 'floppyEar', 0.8, 1.8, DOG_EARS, head,
+      { height: 0.74, around: -82, lean: { out: 0.45, up: -1 }, face: 'front', end: -1 })),
+    part('Snout', 'snout', 4, 3.25, 1.3, 1.3, DOG_LIGHT),
+    part('Nose', 'nose', 4, 2.95, 0.55, 0.38, BROWN_NOSE),
+    ...pair(part('Left eye', 'safetyEye', 3.35, 2.4, 0.35, 0.35, BLACK)),
+  ]
+}
+
+const template = (id: string, name: string, description: string, parts: Part[]): Template =>
+  ({ id, name, description, premium: false, projectSize: SIZE, gauge: GAUGE, parts: build(parts) })
+
 export const TEMPLATES: Template[] = [
-  {
-    id: 'duck',
-    name: 'Duck',
-    description: 'Round head, egg body, orange beak and feet, little wings',
-    premium: false,
-    projectSize: SIZE,
-    gauge: GAUGE,
-    parts: build([
-      ...pair(part('Left wing', 'wing', 2.5, 5.1, 0.8, 1.4, DUCK_YELLOW, { rotation: -25 })),
-      part('Body', 'eggBody', 4, 5.4, 2.8, 3.0, DUCK_YELLOW),
-      ...pair(part('Left foot', 'paw', 3.35, 6.95, 0.9, 0.55, DUCK_ORANGE, { depth: 0.8 })),
-      part('Head', 'roundHead', 4, 2.55, 3.0, 3.0, DUCK_YELLOW),
-      part('Beak', 'beak', 4, 3.2, 1.0, 0.55, DUCK_ORANGE),
-      ...pair(part('Left eye', 'safetyEye', 3.4, 2.4, 0.35, 0.35, BLACK)),
-    ]),
-  },
-  {
-    id: 'bear',
-    name: 'Bear',
-    description: 'Round head, pear body, cupped ears, muzzle and nose, arms and legs',
-    premium: false,
-    projectSize: SIZE,
-    gauge: GAUGE,
-    parts: build([
-      ...pair(part('Left ear', 'roundEar', 2.75, 1.35, 1.0, 0.85, BEAR_FUR, { rotation: -25 })),
-      part('Body', 'pearBody', 4, 5.6, 2.6, 3.0, BEAR_FUR),
-      ...pair(part('Left arm', 'arm', 2.65, 5.0, 0.7, 1.5, BEAR_FUR, { rotation: 25, depth: 0.3 })),
-      ...pair(part('Left leg', 'leg', 3.3, 6.95, 0.9, 1.1, BEAR_FUR, { depth: 0.6 })),
-      part('Head', 'roundHead', 4, 2.6, 3.2, 3.2, BEAR_FUR),
-      part('Muzzle', 'muzzle', 4, 3.35, 1.4, 1.0, BEAR_LIGHT),
-      part('Nose', 'nose', 4, 3.1, 0.5, 0.35, '#3b2a24'),
-      ...pair(part('Left eye', 'safetyEye', 3.4, 2.5, 0.35, 0.35, BLACK)),
-    ]),
-  },
-  {
-    id: 'cat',
-    name: 'Cat',
-    description: 'Round head, egg body, pointy ears, sleepy eyes, long tail',
-    premium: false,
-    projectSize: SIZE,
-    gauge: GAUGE,
-    parts: build([
-      part('Tail', 'tail', 5.6, 5.4, 0.5, 2.4, CAT_FUR, { rotation: 30, depth: -0.7 }),
-      ...pair(part('Left ear', 'pointyEar', 2.95, 1.3, 0.9, 1.0, CAT_FUR, { rotation: -20 })),
-      part('Body', 'eggBody', 4, 5.5, 2.4, 2.8, CAT_FUR),
-      ...pair(part('Left arm', 'arm', 2.85, 5.0, 0.6, 1.4, CAT_FUR, { rotation: 20, depth: 0.3 })),
-      ...pair(part('Left leg', 'leg', 3.35, 6.85, 0.8, 1.0, CAT_FUR, { depth: 0.5 })),
-      part('Head', 'roundHead', 4, 2.6, 3.0, 3.0, CAT_FUR),
-      part('Nose', 'nose', 4, 3.05, 0.4, 0.3, CAT_PINK),
-      ...pair(part('Left eye', 'sleepyEye', 3.35, 2.65, 0.55, 0.18, BLACK)),
-    ]),
-  },
-  {
-    id: 'dog',
-    name: 'Dog',
-    description: 'Round head, egg body, floppy ears, snout and nose, short tail',
-    premium: false,
-    projectSize: SIZE,
-    gauge: GAUGE,
-    parts: build([
-      part('Tail', 'tail', 5.25, 6.1, 0.5, 0.9, DOG_FUR, { rotation: 45, depth: -0.7 }),
-      part('Body', 'eggBody', 4, 5.5, 2.4, 2.8, DOG_FUR),
-      ...pair(part('Left arm', 'arm', 2.85, 5.0, 0.6, 1.4, DOG_FUR, { rotation: 20, depth: 0.3 })),
-      ...pair(part('Left leg', 'leg', 3.35, 6.85, 0.8, 1.0, DOG_FUR, { depth: 0.5 })),
-      part('Head', 'roundHead', 4, 2.6, 3.0, 3.0, DOG_FUR),
-      // turned upside down so the open (sewn) end is at the top and the ear hangs from it
-      ...pair(part('Left ear', 'floppyEar', 2.5, 2.7, 0.8, 1.8, DOG_EARS, { rotation: -165, depth: 0.1 })),
-      part('Snout', 'snout', 4, 3.25, 1.3, 1.3, DOG_LIGHT),
-      part('Nose', 'nose', 4, 2.95, 0.55, 0.38, '#3b2a24'),
-      ...pair(part('Left eye', 'safetyEye', 3.35, 2.4, 0.35, 0.35, BLACK)),
-    ]),
-  },
+  template('duck', 'Duck', 'Round head, egg body, orange beak and feet, little wings', duck()),
+  template('bear', 'Bear', 'Round head, pear body, cupped ears, muzzle and nose, arms and legs', bear()),
+  template('cat', 'Cat', 'Round head, egg body, pointy ears, sleepy eyes, long tail', cat()),
+  template('dog', 'Dog', 'Round head, egg body, floppy ears, snout and nose, short tail', dog()),
 ]
 
 // A fresh copy of a template's parts, so editing the canvas never changes the template
