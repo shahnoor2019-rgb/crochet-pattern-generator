@@ -75,6 +75,7 @@ const pair = (left: Part): Part[] => [left, mirrorPart(left as BuilderPart, SIZE
 const build = (parts: Part[]): BuilderPart[] => parts.map((p, i) => ({ ...p, id: i + 1 }))
 
 const BLACK = '#1d1714'
+const EYE_12MM = 0.47 // inches: 12 mm safety eyes, the palette's large size
 const BROWN_NOSE = '#3b2a24'
 
 const BEAR_FUR = '#b98a5e'
@@ -100,8 +101,8 @@ function duck(): Part[] {
     ...pair(sewn('Left foot', 'paw', 0.85, 0.75, DUCK_ORANGE, body,
       { height: 0.08, around: -42, lean: { out: 0.45, up: -0.15, forward: 1 }, face: 'up', end: -1 })),
     head,
-    onFace(head, 'Beak', 'beak', 0, 0.65, 1.0, 0.55, DUCK_ORANGE),
-    ...pair(onFace(head, 'Left eye', 'safetyEye', -0.6, -0.15, 0.35, 0.35, BLACK)),
+    onFace(head, 'Beak', 'beak', 0, 0.42, 1.0, 0.55, DUCK_ORANGE),
+    ...pair(onFace(head, 'Left eye', 'safetyEye', -0.62, -0.25, EYE_12MM, EYE_12MM, BLACK)),
   ]
 }
 
@@ -116,9 +117,9 @@ function bear(): Part[] {
     ...pair(sewn('Left arm', 'arm', 0.7, 1.5, BEAR_FUR, body, ARM)),
     ...pair(sewn('Left leg', 'leg', 0.9, 1.1, BEAR_FUR, body, LEG)),
     head,
-    onFace(head, 'Muzzle', 'muzzle', 0, 0.75, 1.4, 1.0, BEAR_LIGHT),
-    onFace(head, 'Nose', 'nose', 0, 0.5, 0.5, 0.35, BROWN_NOSE),
-    ...pair(onFace(head, 'Left eye', 'safetyEye', -0.6, -0.1, 0.35, 0.35, BLACK)),
+    onFace(head, 'Muzzle', 'muzzle', 0, 0.55, 1.4, 1.0, BEAR_LIGHT),
+    onFace(head, 'Nose', 'nose', 0, 0.3, 0.5, 0.35, BROWN_NOSE),
+    ...pair(onFace(head, 'Left eye', 'safetyEye', -0.64, -0.3, EYE_12MM, EYE_12MM, BLACK)),
   ]
 }
 
@@ -151,9 +152,9 @@ function dog(): Part[] {
     // floppy ears sewn on at the top of the sides of the head and hanging down
     ...pair(sewn('Left ear', 'floppyEar', 0.8, 1.8, DOG_EARS, head,
       { height: 0.74, around: -82, lean: { out: 0.45, up: -1 }, face: 'front', end: -1 })),
-    onFace(head, 'Snout', 'snout', 0, 0.65, 1.3, 1.3, DOG_LIGHT),
-    onFace(head, 'Nose', 'nose', 0, 0.35, 0.55, 0.38, BROWN_NOSE),
-    ...pair(onFace(head, 'Left eye', 'safetyEye', -0.65, -0.2, 0.35, 0.35, BLACK)),
+    onFace(head, 'Snout', 'snout', 0, 0.45, 1.3, 1.3, DOG_LIGHT),
+    onFace(head, 'Nose', 'nose', 0, 0.15, 0.55, 0.38, BROWN_NOSE),
+    ...pair(onFace(head, 'Left eye', 'safetyEye', -0.68, -0.38, EYE_12MM, EYE_12MM, BLACK)),
   ]
 }
 

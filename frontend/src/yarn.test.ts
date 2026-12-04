@@ -131,7 +131,7 @@ describe('yarn amounts', () => {
     // a 6-7 inch worsted bear takes roughly 80-150 yards of its main color
     expect(list.yarn[0].yards).toBeGreaterThan(70)
     expect(list.yarn[0].yards).toBeLessThan(160)
-    expect(list.safetyEyes).toEqual([{ mm: 9, count: 2 }])
+    expect(list.safetyEyes).toEqual([{ mm: 12, count: 2 }])
   })
 
   it('needs more yarn for a bigger design or a looser gauge', () => {
