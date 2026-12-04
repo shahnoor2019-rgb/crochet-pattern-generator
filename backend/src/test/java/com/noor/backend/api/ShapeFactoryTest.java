@@ -14,8 +14,11 @@ class ShapeFactoryTest {
     void createsEachShapeType() {
         assertInstanceOf(Circle.class, ShapeFactory.create(part("circle", 2, null)));
         assertInstanceOf(Sphere.class, ShapeFactory.create(part("sphere", 2, null)));
+        assertInstanceOf(HalfSphere.class, ShapeFactory.create(part("halfSphere", 2, null)));
+        assertInstanceOf(Oval.class, ShapeFactory.create(part("oval", 2, 3.0)));
         assertInstanceOf(Cylinder.class, ShapeFactory.create(part("cylinder", 2, 3.0)));
         assertInstanceOf(Cone.class, ShapeFactory.create(part("CONE", 2, 3.0)));
+        assertInstanceOf(Rectangle.class, ShapeFactory.create(part("rectangle", 2, 1.0)));
     }
 
     @Test

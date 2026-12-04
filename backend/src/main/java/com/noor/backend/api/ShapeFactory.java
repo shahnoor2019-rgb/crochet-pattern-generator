@@ -9,8 +9,11 @@ public class ShapeFactory {
         return switch (type) {
             case "circle" -> new Circle(part.diameter());
             case "sphere" -> new Sphere(part.diameter());
+            case "halfsphere" -> new HalfSphere(part.diameter());
+            case "oval" -> new Oval(part.diameter(), requireHeight(part));
             case "cylinder" -> new Cylinder(part.diameter(), requireHeight(part));
             case "cone" -> new Cone(part.diameter(), requireHeight(part));
+            case "rectangle" -> new Rectangle(part.diameter(), requireHeight(part));
             default -> throw new IllegalArgumentException("Unknown shape type: " + part.type());
         };
     }
