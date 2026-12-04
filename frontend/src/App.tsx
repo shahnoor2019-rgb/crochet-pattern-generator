@@ -192,7 +192,7 @@ function App() {
         setError(data.error ?? 'Something went wrong')
       } else {
         setResults(data.parts)
-        setNotes(assemblyNotes(parts))
+        setNotes(assemblyNotes(parts, data.parts))
       }
     } catch {
       setError('Could not reach the server. Is the backend running?')
@@ -339,7 +339,13 @@ function App() {
           <article className="card">
             <h2>Assembly</h2>
             {notes.length > 0 ? (
-              <ol>{notes.map((note, i) => <li key={i}>{note}</li>)}</ol>
+              <>
+                <p className="muted tip">
+                  Count rounds from the magic ring. "Center front" is the middle of the side facing you,
+                  so keep the start of each round at the back; left and right are as you look at the piece.
+                </p>
+                <ol>{notes.map((note, i) => <li key={i}>{note}</li>)}</ol>
+              </>
             ) : (
               <p className="muted">No parts are touching. Drag them together on the canvas to get assembly steps.</p>
             )}
