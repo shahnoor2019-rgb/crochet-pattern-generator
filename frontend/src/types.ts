@@ -4,6 +4,7 @@ export interface BuilderPart {
   id: number
   name: string
   type: ShapeType
+  kind: string     // what the part is, from the library ('snout', 'safetyEye'...); basic shapes use their type
   x: number        // center, in inches
   y: number        // center, in inches
   width: number    // inches
@@ -15,7 +16,11 @@ export interface BuilderPart {
 
 // Designs saved before a field existed are missing it; fill in the defaults
 export function withDefaults(parts: BuilderPart[]): BuilderPart[] {
-  return parts.map((p) => ({ ...p, depth: typeof p.depth === 'number' ? p.depth : 0 }))
+  return parts.map((p) => ({
+    ...p,
+    kind: typeof p.kind === 'string' && p.kind ? p.kind : p.type,
+    depth: typeof p.depth === 'number' ? p.depth : 0,
+  }))
 }
 
 export interface PartPattern {

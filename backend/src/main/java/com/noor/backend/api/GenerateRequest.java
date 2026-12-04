@@ -13,6 +13,12 @@ public record GenerateRequest(
 
     public record GaugeInput(@Positive double stitchesPerInch, @Positive double rowsPerInch) {}
 
+    // kind names a part from the library ("snout", "safetyEye"...); null or a basic type means just the shape
     public record PartInput(@NotBlank String name, @NotBlank String type,
-                            @Positive double diameter, Double height) {}
+                            @Positive double diameter, Double height, String kind) {
+
+        public PartInput(String name, String type, double diameter, Double height) {
+            this(name, type, diameter, height, null);
+        }
+    }
 }

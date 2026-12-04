@@ -26,7 +26,7 @@ public class GenerateController {
                     return new GenerateResponse.PartPattern(
                             part.name(),
                             part.type(),
-                            rounds.size(),
+                            (int) rounds.stream().filter(r -> !r.isNote()).count(),
                             rounds.stream().map(Round::toString).toList());
                 })
                 .toList();

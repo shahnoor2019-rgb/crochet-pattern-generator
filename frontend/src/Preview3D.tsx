@@ -1,11 +1,13 @@
 import { useEffect, useMemo } from 'react'
+import type { ReactNode } from 'react'
 import { Canvas } from '@react-three/fiber'
-import type { ThreeEvent } from '@react-three/fiber'
+import type { ThreeElements, ThreeEvent } from '@react-three/fiber'
 import { ContactShadows, OrbitControls, Outlines } from '@react-three/drei'
 import * as THREE from 'three'
-import { FLAT, placeParts } from './surface'
+import { kindInfo, profile, shade } from './library'
+import { FLAT, outDepth, placeParts } from './surface'
 import type { Placement } from './surface'
-import type { BuilderPart } from './types'
+import type { BuilderPart, ShapeType } from './types'
 
 interface Props {
   parts: BuilderPart[]
@@ -86,7 +88,8 @@ function PartMesh({ part, placement, selected, onSelect, spi, rpi }: {
   spi: number
   rpi: number
 }) {
-  const { type, width: w, height: h } = part
+  const { type, width: w, height: h, color } = part
+  const look = kindInfo(part).look
   const flat = type === 'circle' || type === 'rectangle'
 
   // How many stitches/rows one stretch of the texture covers
@@ -95,6 +98,7 @@ function PartMesh({ part, placement, selected, onSelect, spi, rpi }: {
     : type === 'halfSphere' ? (Math.PI / 4) * w * rpi
     : h * rpi
   const bump = useStitchTexture(around, along)
+  const lathe = useMemo(() => profile(look).map(([r, y]) => new THREE.Vector2(r, y)), [look])
 
   function click(e: ThreeEvent<MouseEvent>) {
     if (e.delta > 4) return // that was an orbit drag, not a click
@@ -102,77 +106,127 @@ function PartMesh({ part, placement, selected, onSelect, spi, rpi }: {
     onSelect(part.id)
   }
 
-  const material = (
-    <meshPhysicalMaterial
-      color={part.color}
-      roughness={0.95}
-      sheen={1}
-      sheenRoughness={0.5}
-      sheenColor={part.color}
-      bumpMap={bump}
-      bumpScale={1}
-      emissive={selected ? HIGHLIGHT : '#000000'}
-      emissiveIntensity={selected ? 0.12 : 0}
-      side={type === 'halfSphere' ? THREE.DoubleSide : THREE.FrontSide}
-    />
+  const glow = { emissive: selected ? HIGHLIGHT : '#000000', emissiveIntensity: selected ? 0.12 : 0 }
+  const yarn = (tint = color, side: THREE.Side = THREE.FrontSide) => (
+    <meshPhysicalMaterial color={tint} roughness={0.95} sheen={1} sheenRoughness={0.5} sheenColor={tint}
+      bumpMap={bump} bumpScale={1} side={side} {...glow} />
   )
   const outline = selected && <Outlines screenspace thickness={3} color={HIGHLIGHT} />
 
-  // Every mesh is built at unit size and scaled to the part's width and height
-  let mesh
-  switch (type) {
-    case 'sphere':
-    case 'oval':
+  // One clickable mesh: geometry + material (+ the selection outline)
+  type MeshProps = Omit<ThreeElements['mesh'], 'children'>
+  const solid = (geometry: ReactNode, props: MeshProps = {}, material: ReactNode = yarn()) => (
+    <mesh {...props} onClick={click}>{geometry}{material}{outline}</mesh>
+  )
+  // A detail that isn't selectable on its own (highlights, paw pads)
+  const detail = (geometry: ReactNode, props: MeshProps, material: ReactNode) => (
+    <mesh {...props} onClick={click}>{geometry}{material}</mesh>
+  )
+  const shine = <meshBasicMaterial color="white" />
+  const halfBall = <sphereGeometry args={[1, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2]} />
+  const out = outDepth(part)
+
+  let mesh: ReactNode
+  switch (look) {
+    case 'egg':
+    case 'pear':
+    case 'tail':
+      mesh = solid(<latheGeometry args={[lathe, 48]} />, { scale: [w, h, w] })
+      break
+    case 'wing':
+      mesh = solid(<latheGeometry args={[lathe, 48]} />, { scale: [w, h, w * 0.3] })
+      break
+
+    // Face parts are built facing you, standing on z = 0 (the surface they're sewn to)
+    case 'snout':
+    case 'muzzle':
+    case 'nose':
+      mesh = solid(halfBall, { rotation: [Math.PI / 2, 0, 0], scale: [w / 2, out, h / 2] })
+      break
+    case 'beak':
+      // a cone pointing out of the face, tipped down a little
       mesh = (
-        <mesh scale={[w, h, w]} onClick={click} castShadow>
-          <sphereGeometry args={[0.5, 48, 32]} />{material}{outline}
-        </mesh>
+        <group rotation={[0.3, 0, 0]}>
+          {solid(<coneGeometry args={[0.5, 1, 32]} />,
+            { rotation: [Math.PI / 2, 0, 0], position: [0, 0, out / 2], scale: [w, out, h] })}
+        </group>
       )
       break
-    case 'halfSphere':
-      // dome on a flat open edge, centered like the 2D shape
+    case 'safetyEye':
       mesh = (
-        <mesh scale={[w, 2 * h, w]} position={[0, placement.lie === 'dome' ? 0 : -h / 2, 0]} onClick={click}>
-          <sphereGeometry args={[0.5, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />{material}{outline}
-        </mesh>
+        <group>
+          {solid(halfBall, { rotation: [Math.PI / 2, 0, 0], scale: [w / 2, out, h / 2] },
+            <meshPhysicalMaterial color={color} roughness={0.12} clearcoat={1} clearcoatRoughness={0.05} {...glow} />)}
+          {detail(<sphereGeometry args={[1, 16, 12]} />,
+            { position: [-w * 0.15, h * 0.15, out * 0.8], scale: Math.min(w, h) * 0.1 }, shine)}
+        </group>
       )
       break
-    case 'cylinder':
+    case 'roundEye':
+    case 'ovalEye':
       mesh = (
-        <mesh scale={[w, h, w]} onClick={click}>
-          <cylinderGeometry args={[0.5, 0.5, 1, 48]} />{material}{outline}
-        </mesh>
+        <group>
+          {solid(<cylinderGeometry args={[0.5, 0.5, 1, 32]} />,
+            { rotation: [Math.PI / 2, 0, 0], position: [0, 0, out / 2], scale: [w, out, h] })}
+          {detail(<sphereGeometry args={[1, 16, 12]} />,
+            { position: [-w * 0.15, h * 0.18, out], scale: [Math.min(w, h) * 0.11, Math.min(w, h) * 0.11, 0.02] }, shine)}
+        </group>
       )
       break
-    case 'cone':
+    case 'sleepyEye':
+      mesh = <SleepyEye w={w} h={h} color={color} glow={glow} outline={outline} onClick={click} />
+      break
+
+    case 'roundEar':
+      // a shallow cup, open toward the front
+      mesh = solid(halfBall, { rotation: [-Math.PI / 2, 0, 0], scale: [w / 2, w * 0.3, h / 2] },
+        yarn(color, THREE.DoubleSide))
+      break
+    case 'flatEar':
+      // a circle folded in half: a thick half disc with the fold along the bottom
+      mesh = solid(<cylinderGeometry args={[0.5, 0.5, 1, 32, 1, false, Math.PI / 2, Math.PI]} />,
+        { rotation: [Math.PI / 2, 0, 0], position: [0, -h / 2, 0], scale: [w, Math.min(0.2, w * 0.15), 2 * h] })
+      break
+    case 'pointyEar':
+      mesh = solid(<coneGeometry args={[0.5, 1, 32]} />, { scale: [w, h, w * 0.35] })
+      break
+    case 'floppyEar':
+      mesh = solid(<sphereGeometry args={[0.5, 32, 24]} />, { scale: [w, h, w * 0.4] })
+      break
+    case 'limb':
+      mesh = solid(<capsuleGeometry args={[w / 2, Math.max(0.01, h - w), 8, 24]} />)
+      break
+    case 'paw': {
+      // a squashed ball with darker pads on the front
+      const depth = w * 0.35
+      const onFront = (x: number, y: number) =>
+        depth * Math.sqrt(Math.max(0, 1 - (x / (w / 2)) ** 2 - (y / (h / 2)) ** 2))
+      const pad = yarn(shade(color, -0.3))
+      const pads: [number, number, number][] = [[0, -h * 0.12, 0.2], [-w * 0.24, h * 0.17, 0.09],
+        [0, h * 0.24, 0.09], [w * 0.24, h * 0.17, 0.09]]
       mesh = (
-        <mesh scale={[w, h, w]} onClick={click}>
-          <coneGeometry args={[0.5, 1, 48]} />{material}{outline}
-        </mesh>
+        <group>
+          {solid(<sphereGeometry args={[0.5, 32, 24]} />, { scale: [w, h, depth * 2] })}
+          {pads.map(([x, y, r]) =>
+            <group key={`${x},${y}`}>
+              {detail(<sphereGeometry args={[1, 16, 12]} />,
+                { position: [x, y, onFront(x, y)], scale: [Math.min(w, h) * r, Math.min(w, h) * r * 0.8, 0.03] }, pad)}
+            </group>)}
+        </group>
       )
       break
-    case 'circle':
-      // a thin disc facing the front, like in the 2D view
-      mesh = (
-        <mesh rotation={[Math.PI / 2, 0, 0]} scale={[w, FLAT, h]} onClick={click}>
-          <cylinderGeometry args={[0.5, 0.5, 1, 48]} />{material}{outline}
-        </mesh>
-      )
-      break
+    }
+
     default:
-      mesh = (
-        <mesh scale={[w, h, FLAT]} onClick={click}>
-          <boxGeometry args={[1, 1, 1]} />{material}{outline}
-        </mesh>
-      )
+      mesh = basicMesh(type, w, h, placement, solid, yarn)
   }
 
   // 2D rotation is clockwise with y down; in 3D y points up, so it turns the other way.
-  // Flat parts are also tilted to lie along the surface they sit on.
+  // Flat and face parts are also tilted to follow the surface they sit on.
   const orientation = useMemo(() => {
     const spin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), (-part.rotation * Math.PI) / 180)
     if (!placement.lie) return spin
-    // flat pieces face along the surface normal; a dome's axis (its local y) points along it
+    // flat and face pieces face along the surface normal; a dome's axis (its local y) points along it
     const facing = placement.lie === 'dome' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1)
     const tilt = new THREE.Quaternion().setFromUnitVectors(facing, new THREE.Vector3(...placement.normal))
     return placement.lie === 'dome' ? tilt : tilt.multiply(spin)
@@ -181,6 +235,69 @@ function PartMesh({ part, placement, selected, onSelect, spi, rpi }: {
   return (
     <group position={placement.position} quaternion={orientation}>
       {mesh}
+    </group>
+  )
+}
+
+// The seven basic shapes, each built at unit size and scaled to the part
+function basicMesh(
+  type: ShapeType, w: number, h: number, placement: Placement,
+  solid: (geometry: ReactNode, props?: Omit<ThreeElements['mesh'], 'children'>, material?: ReactNode) => ReactNode,
+  yarn: (tint?: string, side?: THREE.Side) => ReactNode,
+) {
+  switch (type) {
+    case 'sphere':
+    case 'oval':
+      return solid(<sphereGeometry args={[0.5, 48, 32]} />, { scale: [w, h, w] })
+    case 'halfSphere':
+      // dome on a flat open edge, centered like the 2D shape
+      return solid(<sphereGeometry args={[0.5, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />,
+        { scale: [w, 2 * h, w], position: [0, placement.lie === 'dome' ? 0 : -h / 2, 0] },
+        yarn(undefined, THREE.DoubleSide))
+    case 'cylinder':
+      return solid(<cylinderGeometry args={[0.5, 0.5, 1, 48]} />, { scale: [w, h, w] })
+    case 'cone':
+      return solid(<coneGeometry args={[0.5, 1, 48]} />, { scale: [w, h, w] })
+    case 'circle':
+      // a thin disc facing the front, like in the 2D view
+      return solid(<cylinderGeometry args={[0.5, 0.5, 1, 48]} />, { rotation: [Math.PI / 2, 0, 0], scale: [w, FLAT, h] })
+    default:
+      return solid(<boxGeometry args={[1, 1, 1]} />, { scale: [w, h, FLAT] })
+  }
+}
+
+// An embroidered closed eye: a curved strand with three short lashes below it
+function SleepyEye({ w, h, color, glow, outline, onClick }: {
+  w: number
+  h: number
+  color: string
+  glow: { emissive: string; emissiveIntensity: number }
+  outline: ReactNode
+  onClick: (e: ThreeEvent<MouseEvent>) => void
+}) {
+  const radius = Math.max(0.02, h * 0.14)
+  const { curve, lashes } = useMemo(() => {
+    const curve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(-w / 2, h * 0.3, radius), new THREE.Vector3(0, -h * 0.7, radius), new THREE.Vector3(w / 2, h * 0.3, radius))
+    const lashes = [0.3, 0.5, 0.7].map((t) => {
+      const start = curve.getPoint(t)
+      const end = start.clone().add(new THREE.Vector3((t - 0.5) * w * 0.4, -h * 0.5, 0))
+      return new THREE.LineCurve3(start, end)
+    })
+    return { curve, lashes }
+  }, [w, h, radius])
+  const material = <meshStandardMaterial color={color} roughness={0.8} {...glow} />
+  return (
+    <group>
+      <mesh onClick={onClick}><tubeGeometry args={[curve, 24, radius, 8, false]} />{material}{outline}</mesh>
+      {lashes.map((lash, i) => (
+        <mesh key={i} onClick={onClick}><tubeGeometry args={[lash, 2, radius * 0.6, 6, false]} />{material}</mesh>
+      ))}
+      {/* an invisible box so the thin line is easy to click */}
+      <mesh onClick={onClick} position={[0, 0, radius]}>
+        <boxGeometry args={[w, h * 1.4, radius * 2]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
     </group>
   )
 }

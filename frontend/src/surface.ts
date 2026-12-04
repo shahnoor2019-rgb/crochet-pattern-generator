@@ -1,4 +1,5 @@
 import { inside, toLocal } from './assembly'
+import { kindInfo } from './library'
 import type { BuilderPart } from './types'
 
 // Where each part sits in the 3D preview. Kept free of three.js so the main page can use it too.
@@ -11,12 +12,18 @@ export interface Placement {
   normal: [number, number, number]   // which way the surface under it faces (flat parts lie along it)
   hostId: number | null              // the part it sits on, if any
   // How it meets that surface: 'flat' pieces lie along it, a 'dome' (half sphere) has its
-  // open edge against it and bulges outward; anything else keeps its 2D orientation
-  lie: 'flat' | 'dome' | null
+  // open edge against it and bulges outward, 'out' parts (eyes, snouts, beaks) are built facing
+  // you and point out along it; anything else keeps its 2D orientation
+  lie: 'flat' | 'dome' | 'out' | null
+}
+
+// How far an 'out' part sticks out from what it sits on
+export function outDepth(p: BuilderPart) {
+  return (kindInfo(p).depth ?? 0.3) * Math.min(p.width, p.height)
 }
 
 const area = (p: BuilderPart) => p.width * p.height
-const isFlat = (p: BuilderPart) => p.type === 'circle' || p.type === 'rectangle'
+const isFlat = (p: BuilderPart) => kindInfo(p).mount === 'flat'
 
 // How far a part bulges toward the viewer at a point (2D coordinates in its own frame), or null if outside it
 function bulge(p: BuilderPart, x: number, y: number): number | null {
@@ -24,6 +31,8 @@ function bulge(p: BuilderPart, x: number, y: number): number | null {
   const w = p.width
   const h = p.height
   const root = (v: number) => Math.sqrt(Math.max(0, v))
+  // eyes, snouts, noses: a low dome standing on the surface they're sewn to
+  if (kindInfo(p).mount === 'out') return outDepth(p) * root(1 - (x / (w / 2)) ** 2 - (y / (h / 2)) ** 2)
   switch (p.type) {
     case 'sphere':
     case 'oval': // ellipsoid, as deep as it is wide
@@ -81,9 +90,23 @@ export function placeParts(parts: BuilderPart[], size: number): Map<number, Plac
       if (s && (!best || s.z > best.z)) best = { host, ...s }
     }
 
+    const mount = kindInfo(p).mount
+    if (mount === 'none') best = null // ears, limbs and tails attach at edges, so leave them be
+
     if (!best) {
-      placements.set(p.id, { position: [x, y, p.depth], normal: [0, 0, 1], hostId: null, lie: null })
-    } else if (p.type === 'halfSphere') {
+      const lie = mount === 'out' ? 'out' : null
+      placements.set(p.id, { position: [x, y, p.depth], normal: [0, 0, 1], hostId: null, lie })
+    } else if (mount === 'out') {
+      // standing on the surface, a hair below it, pointing out along it
+      const [nx, ny, nz] = best.normal
+      const sink = -0.02
+      placements.set(p.id, {
+        position: [x + nx * sink, y + ny * sink, best.z + nz * sink + p.depth],
+        normal: best.normal,
+        hostId: best.host.id,
+        lie: 'out',
+      })
+    } else if (mount === 'dome') {
       // open edge on the surface (a hair below it), dome facing out
       const [nx, ny, nz] = best.normal
       const sink = -0.02

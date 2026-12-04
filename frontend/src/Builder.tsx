@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { ShapeGraphic } from './ShapeGraphic'
 import { boundingHalfSize } from './assembly'
+import { kindInfo } from './library'
 import { aspectLock } from './types'
 import type { BuilderPart } from './types'
 
@@ -130,11 +131,14 @@ export function Builder({ parts, onChange, selectedId, onSelect, size }: Props) 
         <g key={p.id}>
           <g transform={`rotate(${p.rotation} ${p.x} ${p.y})`}
             onPointerDown={(e) => startDrag(e, p, 'move')} style={{ cursor: 'move' }}>
-            <ShapeGraphic type={p.type} cx={p.x} cy={p.y} width={p.width} height={p.height}
+            <ShapeGraphic type={p.type} look={kindInfo(p).look} cx={p.x} cy={p.y} width={p.width} height={p.height}
               color={p.color} stroke={u * 0.12} />
           </g>
-          <text x={p.x} y={p.y + u * 0.35} textAnchor="middle" fontSize={u * 0.9}
-            fill="#3b2f2f" pointerEvents="none">{p.name}</text>
+          {/* small parts like eyes only show their name when selected, so labels don't pile up */}
+          {(Math.min(p.width, p.height) >= 0.6 || p.id === selectedId) && (
+            <text x={p.x} y={p.y + u * 0.35} textAnchor="middle" fontSize={u * 0.9}
+              fill="#3b2f2f" pointerEvents="none">{p.name}</text>
+          )}
         </g>
       ))}
 

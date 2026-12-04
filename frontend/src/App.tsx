@@ -2,41 +2,29 @@ import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import './App.css'
 import { Builder } from './Builder'
 import { ShapeGraphic } from './ShapeGraphic'
-import { assemblyNotes } from './assembly'
+import { assemblyNotes, eyePlacementNotes } from './assembly'
+import { CATEGORIES, KINDS, PRESETS } from './library'
+import type { Category, Preset } from './library'
 import { placeParts } from './surface'
 import { useStoredState } from './useStoredState'
-import { aspectLock, needsHeight, withDefaults } from './types'
-import type { BuilderPart, PartPattern, ShapeType } from './types'
+import { aspectLock, withDefaults } from './types'
+import type { BuilderPart, PartPattern } from './types'
 
 // three.js is big, so the 3D preview loads separately after the page is up
 const Preview3D = lazy(() => import('./Preview3D'))
 
 const API_URL = 'http://localhost:8080/api/generate'
 
-interface ShapeOption {
-  type: ShapeType
-  label: string
-  width: number
-  height: number
-  color: string
-}
-
-const SHAPES: ShapeOption[] = [
-  { type: 'sphere', label: 'Sphere', width: 2, height: 2, color: '#e8b59a' },
-  { type: 'oval', label: 'Oval', width: 1.5, height: 2.5, color: '#d9a184' },
-  { type: 'halfSphere', label: 'Half sphere', width: 2, height: 1, color: '#c9a7d6' },
-  { type: 'cylinder', label: 'Cylinder', width: 1.5, height: 2, color: '#9cc5a1' },
-  { type: 'cone', label: 'Cone', width: 1, height: 1.5, color: '#f2d27c' },
-  { type: 'circle', label: 'Flat circle', width: 1.5, height: 1.5, color: '#a9bfe0' },
-  { type: 'rectangle', label: 'Rectangle', width: 2, height: 1.5, color: '#f0a8a0' },
-]
-
-// A simple bear to start with
+// A simple bear to start with, made from library parts
 const STARTER: BuilderPart[] = [
-  { id: 1, name: 'Body', type: 'oval', x: 4, y: 5.75, width: 3, height: 3.5, rotation: 0, depth: 0, color: '#d9a184' },
-  { id: 2, name: 'Head', type: 'sphere', x: 4, y: 2.5, width: 3, height: 3, rotation: 0, depth: 0, color: '#e8b59a' },
-  { id: 3, name: 'Left ear', type: 'cone', x: 2.9, y: 1.1, width: 1, height: 1, rotation: -20, depth: 0, color: '#e8b59a' },
-  { id: 4, name: 'Right ear', type: 'cone', x: 5.1, y: 1.1, width: 1, height: 1, rotation: 20, depth: 0, color: '#e8b59a' },
+  { id: 1, name: 'Body', type: 'oval', kind: 'eggBody', x: 4, y: 5.75, width: 3, height: 3.5, rotation: 0, depth: 0, color: '#d9a184' },
+  { id: 2, name: 'Head', type: 'sphere', kind: 'roundHead', x: 4, y: 2.5, width: 3, height: 3, rotation: 0, depth: 0, color: '#e8b59a' },
+  { id: 3, name: 'Left ear', type: 'oval', kind: 'roundEar', x: 2.8, y: 1.2, width: 1, height: 0.85, rotation: -25, depth: 0, color: '#e8b59a' },
+  { id: 4, name: 'Right ear', type: 'oval', kind: 'roundEar', x: 5.2, y: 1.2, width: 1, height: 0.85, rotation: 25, depth: 0, color: '#e8b59a' },
+  { id: 5, name: 'Snout', type: 'circle', kind: 'snout', x: 4, y: 3.05, width: 1.25, height: 1.25, rotation: 0, depth: 0, color: '#f6e3d3' },
+  { id: 6, name: 'Nose', type: 'oval', kind: 'nose', x: 4, y: 2.8, width: 0.5, height: 0.35, rotation: 0, depth: 0, color: '#3b2a24' },
+  { id: 7, name: 'Left eye', type: 'circle', kind: 'safetyEye', x: 3.35, y: 2.25, width: 0.35, height: 0.35, rotation: 0, depth: 0, color: '#1d1714' },
+  { id: 8, name: 'Right eye', type: 'circle', kind: 'safetyEye', x: 4.65, y: 2.25, width: 0.35, height: 0.35, rotation: 0, depth: 0, color: '#1d1714' },
 ]
 
 const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
@@ -69,6 +57,7 @@ function App() {
   const [progress, setProgress] = useStoredState<Record<string, number>>('crochet.v2.progress', {})
 
   // Not saved
+  const [category, setCategory] = useState<Category>('basic')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -86,19 +75,23 @@ function App() {
     (sum, r, i) => sum + Math.min(progress[progressKey(r, i)] ?? 0, r.rounds.length), 0)
   const finished = totalRounds > 0 && totalDone === totalRounds
 
-  function addShape(shape: ShapeOption) {
-    const count = parts.filter((p) => p.type === shape.type).length
+  function addPart(preset: Preset) {
+    // Basic shapes are numbered from 1 ("Sphere 1"); named parts only from the second ("Ear 2")
+    const count = parts.filter((p) => p.kind === preset.kind).length
+    const name = preset.category === 'basic' ? `${preset.name} ${count + 1}`
+      : count === 0 ? preset.name : `${preset.name} ${count + 1}`
     const part: BuilderPart = {
       id: nextIdFor(parts),
-      name: `${shape.label} ${count + 1}`,
-      type: shape.type,
+      name,
+      type: preset.type,
+      kind: preset.kind,
       x: canvasSize / 2,
       y: canvasSize / 2,
-      width: shape.width,
-      height: shape.height,
+      width: preset.width,
+      height: preset.height,
       rotation: 0,
       depth: 0,
-      color: shape.color,
+      color: preset.color,
     }
     setParts([...parts, part])
     setSelectedId(part.id)
@@ -191,8 +184,9 @@ function App() {
           parts: parts.map((p) => ({
             name: p.name,
             type: p.type,
+            kind: p.kind,
             diameter: p.width,
-            height: needsHeight(p.type) ? p.height : null,
+            height: p.height,
           })),
         }),
       })
@@ -200,8 +194,14 @@ function App() {
       if (!response.ok) {
         setError(data.error ?? 'Something went wrong')
       } else {
-        setResults(data.parts)
-        setNotes(assemblyNotes(parts, data.parts))
+        // Safety eyes and embroidered eyes start with where they go on the face
+        const patterns: PartPattern[] = data.parts
+        const placed = eyePlacementNotes(parts, patterns)
+        setResults(patterns.map((r, i) => {
+          const note = placed.get(parts[i]?.id)
+          return note ? { ...r, rounds: [note, ...r.rounds] } : r
+        }))
+        setNotes(assemblyNotes(parts, patterns))
       }
     } catch {
       setError('Could not reach the server. Is the backend running?')
@@ -254,18 +254,24 @@ function App() {
 
         <aside>
           <section className="card">
-            <h2>Add a shape</h2>
+            <h2>Add a part</h2>
+            <label className="category">
+              Category
+              <select value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+                {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+            </label>
             <div className="palette">
-              {SHAPES.map((shape) => {
-                const k = 0.8 / Math.max(shape.width, shape.height)
+              {PRESETS.filter((preset) => preset.category === category).map((preset) => {
+                const k = 0.8 / Math.max(preset.width, preset.height)
                 return (
-                  <button key={shape.type} className="shape-button" onClick={() => addShape(shape)}>
+                  <button key={preset.id} className="shape-button" onClick={() => addPart(preset)}>
                     <svg viewBox="0 0 1 1" width="44" height="44" aria-hidden="true">
-                      <ShapeGraphic type={shape.type} cx={0.5} cy={0.5}
-                        width={shape.width * k} height={shape.height * k}
-                        color={shape.color} stroke={0.03} />
+                      <ShapeGraphic type={preset.type} look={KINDS[preset.kind].look} cx={0.5} cy={0.5}
+                        width={preset.width * k} height={preset.height * k}
+                        color={preset.color} stroke={0.03} />
                     </svg>
-                    <span>{shape.label}</span>
+                    <span>{preset.label}</span>
                   </button>
                 )
               })}
@@ -276,6 +282,9 @@ function App() {
             <h2>Selected part</h2>
             {selected ? (
               <>
+                {KINDS[selected.kind] && selected.kind !== selected.type && (
+                  <p className="muted tip">{KINDS[selected.kind].label}</p>
+                )}
                 <label>
                   Name
                   <input value={selected.name}

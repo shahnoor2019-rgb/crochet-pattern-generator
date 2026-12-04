@@ -23,6 +23,8 @@ kbd { font: inherit; font-size: 0.8em; padding: 0 4px; border: 1px solid #d9cbc1
 .canvas { display: block; width: 100%; aspect-ratio: 1; border: 1px solid #eadfd6; border-radius: 8px; touch-action: none; user-select: none; }
 
 .palette { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.category { margin-bottom: 10px; }
+.shape-button span { font-size: 0.85rem; text-align: center; }
 
 .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 10px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: #7a6a62; }

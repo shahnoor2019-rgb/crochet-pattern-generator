@@ -1,3 +1,4 @@
+import { kindInfo } from './library'
 import type { BuilderPart, PartPattern } from './types'
 
 const TOLERANCE = 0.1 // inches: parts this close count as touching
@@ -197,7 +198,7 @@ function placeOn(big: BuilderPart, rounds: RoundInfo[], spots: Spot[]): { text: 
   }
 
   // Right by the magic ring or the closing round there's no "front" to measure from
-  if (maxIndex <= 1 && big.type !== 'cylinder') return { text: `to the top of ${big.name} (${span})` }
+  if (minIndex === 0 && big.type !== 'cylinder') return { text: `to the top of ${big.name} (${span})` }
   if (minIndex >= rounds.length - 2 && (big.type === 'sphere' || big.type === 'oval')) {
     return { text: `to the bottom of ${big.name} (${span})` }
   }
@@ -214,14 +215,22 @@ function placeOn(big: BuilderPart, rounds: RoundInfo[], spots: Spot[]): { text: 
 }
 
 // Which part of the small piece gets sewn, e.g. "the open edge of Left ear (Rnd 5, 18 sts)"
+// Pieces left open at one end and sewn on by that edge
+function sewnByOpenEdge(p: BuilderPart) {
+  const seam = kindInfo(p).seam
+  if (seam !== 'auto') return seam === 'open'
+  return p.type === 'cone' || p.type === 'cylinder' || p.type === 'halfSphere'
+}
+
 function partOf(small: BuilderPart, rounds: RoundInfo[], spots: Spot[]) {
   const { lo, hi } = roundRange(rounds, spots)
   const last = rounds[rounds.length - 1]
-  const openEnded = small.type === 'cone' || small.type === 'cylinder' || small.type === 'halfSphere'
-  if (openEnded && hi === last) {
+  const seam = kindInfo(small).seam
+  if (seam === 'open' || (sewnByOpenEdge(small) && hi === last)) {
     return `the open edge of ${small.name} (${last.label} ${last.number}, ${stitchWord(last.stitches)})`
   }
-  if (small.type === 'circle') {
+  if (seam === 'fold') return `the folded edge of ${small.name}`
+  if (seam === 'outer' || small.type === 'circle') {
     return `the outer edge of ${small.name} (${last.label} ${last.number})`
   }
   return lo === hi
@@ -265,7 +274,7 @@ function findJoin(a: BuilderPart, b: BuilderPart, ra: RoundInfo[], rb: RoundInfo
 
   // An open piece (ear, arm, leg) is sewn on by its open edge, so only that edge's footprint counts
   const last = smallRounds.length - 1
-  const openEnded = small.type === 'cone' || small.type === 'cylinder' || small.type === 'halfSphere'
+  const openEnded = sewnByOpenEdge(small)
   const edge = onBig.filter((_, k) => onSmall[k].index === last)
   const seam = openEnded && edge.length > 0 ? edge : onBig
 
@@ -282,10 +291,15 @@ function findJoin(a: BuilderPart, b: BuilderPart, ra: RoundInfo[], rb: RoundInfo
 
 export function assemblyNotes(parts: BuilderPart[], patterns: PartPattern[]): string[] {
   const rounds = parts.map((_, i) => parseRounds(patterns[i]?.rounds ?? []))
+  // Face parts (snouts, noses, eyes) are sewn only to the piece they sit on, not everything they overlap
+  const hosts = parts.map((p) => (kindInfo(p).mount === 'out' ? hostIndex(parts, rounds, p) : null))
+  const joined = (i: number, j: number) =>
+    hosts[i] === j || hosts[j] === i || (hosts[i] === null && hosts[j] === null)
   const joins: Join[] = []
   for (let i = 0; i < parts.length; i++) {
     for (let j = i + 1; j < parts.length; j++) {
       if (!boxesTouch(parts[i], parts[j])) continue
+      if (!joined(i, j)) continue
       const join = findJoin(parts[i], parts[j], rounds[i], rounds[j])
       if (join) joins.push(join)
     }
@@ -304,4 +318,77 @@ export function assemblyNotes(parts: BuilderPart[], patterns: PartPattern[]): st
       : ''
     return `${join.text}${apart}.`
   })
+}
+
+// ---------- Eyes that aren't crocheted ----------
+
+// What a face part sits on: the smallest crocheted part, bigger than it, under its center
+function hostIndex(parts: BuilderPart[], rounds: RoundInfo[][], part: BuilderPart): number | null {
+  let best: number | null = null
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    if (p === part || rounds[i].length === 0 || p.width * p.height <= part.width * part.height) continue
+    if (!inside(p, toLocal(p, { x: part.x, y: part.y }))) continue
+    if (best === null || p.width * p.height < parts[best].width * parts[best].height) best = i
+  }
+  return best
+}
+
+// Safety eyes and embroidered eyes have no rounds of their own, so their pattern starts with
+// where they go on the part they sit on, e.g.
+// "Insert this 9 mm safety eye between Rnd 11 and Rnd 12 of Head, 12 sts apart from Right eye."
+export function eyePlacementNotes(parts: BuilderPart[], patterns: PartPattern[]): Map<number, string> {
+  const rounds = parts.map((_, i) => parseRounds(patterns[i]?.rounds ?? []))
+  const notes = new Map<number, string>()
+  const eyes = parts.filter((p) => p.kind === 'safetyEye' || p.kind === 'sleepyEye')
+
+  const hostOf = (eye: BuilderPart) => hostIndex(parts, rounds, eye)
+
+  const spotted: { eye: BuilderPart; host: number | null; spot?: Spot }[] = eyes.map((eye) => {
+    const host = hostOf(eye)
+    if (host === null) return { eye, host }
+    const spot = locate(parts[host], rounds[host], toLocal(parts[host], { x: eye.x, y: eye.y }))
+    return { eye, host, spot }
+  })
+
+  for (const { eye, host, spot } of spotted) {
+    if (host === null || !spot) {
+      notes.set(eye.id, `Place it where you like: on the canvas it isn't on top of a crocheted part.`)
+      continue
+    }
+    const hostRounds = rounds[host]
+    const hostName = parts[host].name
+
+    // Another eye of the same kind on the same part, at about the same height, on the other side
+    const partner = spotted.find((o) => o.eye !== eye && o.eye.kind === eye.kind && o.host === host && o.spot &&
+      Math.abs(o.spot.index - spot.index) <= 1 && o.spot.aroundSts !== undefined && spot.aroundSts !== undefined &&
+      Math.sign(o.spot.aroundSts) !== Math.sign(spot.aroundSts))
+    let where = ''
+    if (partner?.spot?.aroundSts !== undefined && spot.aroundSts !== undefined) {
+      const apart = Math.round(Math.abs(spot.aroundSts - partner.spot.aroundSts))
+      where = `, ${stitchWord(apart)} apart from ${partner.eye.name}`
+    } else if (spot.aroundSts !== undefined) {
+      const offset = Math.round(spot.aroundSts)
+      where = offset === 0 ? ', at the center front'
+        : `, ${stitchWord(Math.abs(offset))} ${offset < 0 ? 'left' : 'right'} of the center front`
+    }
+
+    if (eye.kind === 'safetyEye') {
+      // The post goes between two rounds
+      const i = Math.min(spot.index, hostRounds.length - 2)
+      const a = hostRounds[Math.max(0, i)]
+      const b = hostRounds[Math.max(0, i) + 1] ?? a
+      const mm = Math.round(eye.width * 25.4)
+      notes.set(eye.id, `Insert this ${mm} mm safety eye between ${a.label} ${a.number} and ${b.label} ${b.number} `
+        + `of ${hostName}${where}.`)
+    } else {
+      // An embroidered eye covers the rounds from its top edge to its bottom edge
+      const at = (dy: number) => locate(parts[host], hostRounds, toLocal(parts[host], { x: eye.x, y: eye.y + dy })).index
+      const lo = hostRounds[Math.min(at(-eye.height / 2), at(eye.height / 2))]
+      const hi = hostRounds[Math.max(at(-eye.height / 2), at(eye.height / 2))]
+      const span = lo === hi ? `on ${lo.label} ${lo.number}` : `between ${lo.label} ${lo.number} and ${hi.label} ${hi.number}`
+      notes.set(eye.id, `Embroider it on ${hostName} ${span}${where}.`)
+    }
+  }
+  return notes
 }
