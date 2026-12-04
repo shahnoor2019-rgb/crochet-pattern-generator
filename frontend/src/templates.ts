@@ -39,6 +39,21 @@ function sewn(name: string, kind: string, width: number, height: number, color: 
   return { ...limb, ...attach(limb, parent, SIZE, at) }
 }
 
+// How far the head sinks into the body, as a fraction of the head's height
+const NECK = 0.12
+
+// A head sitting on top of the body, its bottom sunk into it
+function headOn(body: Part, width: number, height: number, color: string): Part {
+  const y = body.y - body.height / 2 - height / 2 + NECK * height
+  return part('Head', 'roundHead', body.x, Math.round(y * 100) / 100, width, height, color)
+}
+
+// A face part placed relative to the head's center, so it moves with the head
+function onFace(head: Part, name: string, kind: string, dx: number, dy: number, width: number, height: number,
+  color: string): Part {
+  return part(name, kind, Math.round((head.x + dx) * 100) / 100, Math.round((head.y + dy) * 100) / 100, width, height, color)
+}
+
 // Left parts are made once; the right one is the mirror image
 const pair = (left: Part): Part[] => [left, mirrorPart(left as BuilderPart, SIZE)]
 
@@ -68,7 +83,7 @@ const TAIL: Attachment = { height: 0.28, around: 145, lean: { out: 1, up: 0.8 },
 
 function duck(): Part[] {
   const body = part('Body', 'eggBody', 4, 5.4, 2.8, 3.0, DUCK_YELLOW)
-  const head = part('Head', 'roundHead', 4, 2.55, 3.0, 3.0, DUCK_YELLOW)
+  const head = headOn(body, 3.0, 3.0, DUCK_YELLOW)
   return [
     // flat wings at the sides, pointed end sewn on just below the neck, angled out from the body
     ...pair(sewn('Left wing', 'wing', 0.8, 1.4, DUCK_YELLOW, body,
@@ -78,14 +93,14 @@ function duck(): Part[] {
     ...pair(sewn('Left foot', 'paw', 0.85, 0.75, DUCK_ORANGE, body,
       { height: 0.07, around: -26, lean: { out: 0.2, up: -0.15, forward: 1 }, face: 'up', end: -1 })),
     head,
-    part('Beak', 'beak', 4, 3.2, 1.0, 0.55, DUCK_ORANGE),
-    ...pair(part('Left eye', 'safetyEye', 3.4, 2.4, 0.35, 0.35, BLACK)),
+    onFace(head, 'Beak', 'beak', 0, 0.65, 1.0, 0.55, DUCK_ORANGE),
+    ...pair(onFace(head, 'Left eye', 'safetyEye', -0.6, -0.15, 0.35, 0.35, BLACK)),
   ]
 }
 
 function bear(): Part[] {
   const body = part('Body', 'pearBody', 4, 5.6, 2.6, 3.0, BEAR_FUR)
-  const head = part('Head', 'roundHead', 4, 2.6, 3.2, 3.2, BEAR_FUR)
+  const head = headOn(body, 3.2, 3.2, BEAR_FUR)
   return [
     // cupped ears on the top of the head, open side forward
     ...pair(sewn('Left ear', 'roundEar', 1.0, 0.85, BEAR_FUR, head,
@@ -94,15 +109,15 @@ function bear(): Part[] {
     ...pair(sewn('Left arm', 'arm', 0.7, 1.5, BEAR_FUR, body, ARM)),
     ...pair(sewn('Left leg', 'leg', 0.9, 1.1, BEAR_FUR, body, LEG)),
     head,
-    part('Muzzle', 'muzzle', 4, 3.35, 1.4, 1.0, BEAR_LIGHT),
-    part('Nose', 'nose', 4, 3.1, 0.5, 0.35, BROWN_NOSE),
-    ...pair(part('Left eye', 'safetyEye', 3.4, 2.5, 0.35, 0.35, BLACK)),
+    onFace(head, 'Muzzle', 'muzzle', 0, 0.75, 1.4, 1.0, BEAR_LIGHT),
+    onFace(head, 'Nose', 'nose', 0, 0.5, 0.5, 0.35, BROWN_NOSE),
+    ...pair(onFace(head, 'Left eye', 'safetyEye', -0.6, -0.1, 0.35, 0.35, BLACK)),
   ]
 }
 
 function cat(): Part[] {
   const body = part('Body', 'eggBody', 4, 5.5, 2.4, 2.8, CAT_FUR)
-  const head = part('Head', 'roundHead', 4, 2.6, 3.0, 3.0, CAT_FUR)
+  const head = headOn(body, 3.0, 3.0, CAT_FUR)
   return [
     sewn('Tail', 'tail', 0.5, 2.4, CAT_FUR, body, TAIL),
     // pointy ears on the top of the head, flat side forward
@@ -112,14 +127,14 @@ function cat(): Part[] {
     ...pair(sewn('Left arm', 'arm', 0.6, 1.4, CAT_FUR, body, ARM)),
     ...pair(sewn('Left leg', 'leg', 0.8, 1.0, CAT_FUR, body, LEG)),
     head,
-    part('Nose', 'nose', 4, 3.05, 0.4, 0.3, CAT_PINK),
-    ...pair(part('Left eye', 'sleepyEye', 3.35, 2.65, 0.55, 0.18, BLACK)),
+    onFace(head, 'Nose', 'nose', 0, 0.45, 0.4, 0.3, CAT_PINK),
+    ...pair(onFace(head, 'Left eye', 'sleepyEye', -0.65, 0.05, 0.55, 0.18, BLACK)),
   ]
 }
 
 function dog(): Part[] {
   const body = part('Body', 'eggBody', 4, 5.5, 2.4, 2.8, DOG_FUR)
-  const head = part('Head', 'roundHead', 4, 2.6, 3.0, 3.0, DOG_FUR)
+  const head = headOn(body, 3.0, 3.0, DOG_FUR)
   return [
     sewn('Tail', 'tail', 0.5, 0.9, DOG_FUR, body, TAIL),
     body,
@@ -129,9 +144,9 @@ function dog(): Part[] {
     // floppy ears sewn on at the top of the sides of the head and hanging down
     ...pair(sewn('Left ear', 'floppyEar', 0.8, 1.8, DOG_EARS, head,
       { height: 0.74, around: -82, lean: { out: 0.45, up: -1 }, face: 'front', end: -1 })),
-    part('Snout', 'snout', 4, 3.25, 1.3, 1.3, DOG_LIGHT),
-    part('Nose', 'nose', 4, 2.95, 0.55, 0.38, BROWN_NOSE),
-    ...pair(part('Left eye', 'safetyEye', 3.35, 2.4, 0.35, 0.35, BLACK)),
+    onFace(head, 'Snout', 'snout', 0, 0.65, 1.3, 1.3, DOG_LIGHT),
+    onFace(head, 'Nose', 'nose', 0, 0.35, 0.55, 0.38, BROWN_NOSE),
+    ...pair(onFace(head, 'Left eye', 'safetyEye', -0.65, -0.2, 0.35, 0.35, BLACK)),
   ]
 }
 
