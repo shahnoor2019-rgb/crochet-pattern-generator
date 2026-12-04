@@ -8,6 +8,10 @@ import type { Category, Preset } from './library'
 import { placeParts } from './surface'
 import { useStoredState } from './useStoredState'
 import { useHistory } from './useHistory'
+import { mirrorPart } from './mirror'
+import { TemplatePicker } from './TemplatePicker'
+import { partsOf } from './templates'
+import type { Template } from './templates'
 import type { GizmoMode } from './Preview3D'
 import { API_BASE } from './config'
 import { profileInInches } from './customShape'
@@ -36,14 +40,6 @@ const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
 const nextIdFor = (parts: BuilderPart[]) => parts.reduce((max, p) => Math.max(max, p.id), 0) + 1
 const progressKey = (result: PartPattern, index: number) => `${index}-${result.name}`
-
-// "Left ear" -> "Right ear" (and back); names without a side get "(mirrored)"
-function mirroredName(name: string) {
-  const swaps: Record<string, string> = { Left: 'Right', Right: 'Left', left: 'right', right: 'left', LEFT: 'RIGHT', RIGHT: 'LEFT' }
-  return /\b(left|right)\b/i.test(name)
-    ? name.replace(/\b(left|right)\b/gi, (side) => swaps[side] ?? side)
-    : `${name} (mirrored)`
-}
 
 // True when the user is typing somewhere, so shortcuts should stay out of the way
 function isTyping(target: EventTarget | null) {
@@ -153,12 +149,7 @@ function App() {
 
   function mirrorSelected() {
     if (!selected) return
-    addCopy({
-      ...selected,
-      name: mirroredName(selected.name),
-      x: canvasSize - selected.x, // flip across the vertical center line
-      rotation: selected.rotation === 0 ? 0 : -selected.rotation,
-    })
+    addCopy(mirrorPart(selected, canvasSize)) // flipped across the vertical center line
   }
 
   // Keyboard shortcuts: Cmd/Ctrl+D duplicates, Delete/Backspace deletes (not while typing)
@@ -226,6 +217,22 @@ function App() {
   function startOver() {
     if (!window.confirm('Start a new project? This clears your canvas, pattern, and progress.')) return
     setParts([]) // a blank canvas (Undo brings the old parts back)
+    setResults([])
+    setNotes([])
+    setProgress({})
+    setSelectedId(null)
+    setError('')
+  }
+
+  // Load a template (or a blank canvas) in place of the current design. Undo brings it back.
+  function startFrom(template: Template | null) {
+    if (parts.length > 0 && !window.confirm('Replace your current design?')) return
+    setParts(template ? partsOf(template) : [])
+    if (template) {
+      setProjectSize(template.projectSize)
+      setStitchesPerInch(template.gauge.stitchesPerInch)
+      setRowsPerInch(template.gauge.rowsPerInch)
+    }
     setResults([])
     setNotes([])
     setProgress({})
@@ -339,6 +346,11 @@ function App() {
         </section>
 
         <aside>
+          <section className="card">
+            <h2>Start from a template</h2>
+            <TemplatePicker onPick={startFrom} />
+          </section>
+
           <section className="card">
             <h2>Add a part</h2>
             <label className="category">

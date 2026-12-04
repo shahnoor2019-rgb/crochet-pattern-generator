@@ -90,3 +90,7 @@ label.check { flex-direction: row; align-items: center; gap: 6px; }
 .segmented button.on { background: #c0675b; color: #fff; }
 .view3d-bar label.check { font-weight: 400; font-size: 0.8rem; }
 .undo-redo { display: inline-flex; gap: 6px; }
+
+/* Template picker */
+.templates { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.templates .shape-button { padding: 8px 4px; }

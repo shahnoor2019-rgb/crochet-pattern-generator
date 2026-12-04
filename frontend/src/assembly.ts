@@ -3,6 +3,7 @@ import { kindInfo } from './library'
 import type { BuilderPart, PartPattern } from './types'
 
 const TOLERANCE = 0.1 // inches: parts this close count as touching
+const BEHIND = -0.25  // inches of depth: parts set further back than this go on the back (tails)
 const SAMPLES = 32 // grid samples across each part when finding where parts meet
 
 // Half the width/height of the box around a part, taking rotation into account
@@ -135,7 +136,9 @@ function locate(p: BuilderPart, rounds: RoundInfo[], { x, y }: Point): Spot {
     return around(pick(fractionAlong(profile, fromTop, w, h)), radius)
   }
 
-  switch (p.type) {
+  // snouts, muzzles and other face pieces face you, so their rounds go outward from the middle
+  const shape = kindInfo(p).mount === 'out' ? 'faceOn' : p.type
+  switch (shape) {
     case 'sphere':
     case 'oval': {
       // round 1 at the top, last round at the bottom, evenly spaced over the surface
@@ -160,8 +163,9 @@ function locate(p: BuilderPart, rounds: RoundInfo[], { x, y }: Point): Spot {
       const fromBottom = clamp((h / 2 - y) / h, 0, 1)
       return around(pick(fromBottom, base), w / 2)
     }
-    case 'circle': {
-      // flat, seen face on: rounds grow outward from the center
+    case 'circle':
+    case 'faceOn': {
+      // flat or facing you: rounds grow outward from the center
       const d = Math.hypot(x / (w / 2), y / (h / 2))
       const hour = Math.round((Math.atan2(x, -y) / (2 * Math.PI)) * 12)
       return { index: pick(d), clock: ((hour % 12) + 12) % 12 || 12 }
@@ -190,7 +194,8 @@ function stitchWord(n: number) {
 }
 
 // Where on the big part to sew, e.g. "to Head between Rnd 4 and Rnd 7, 6 sts left of the center front"
-function placeOn(big: BuilderPart, rounds: RoundInfo[], spots: Spot[]): { text: string; offset?: number } {
+// `behind`: the smaller part sits on the back (a tail), so measure from the center back
+function placeOn(big: BuilderPart, rounds: RoundInfo[], spots: Spot[], behind = false): { text: string; offset?: number } {
   const { lo, hi } = roundRange(rounds, spots)
   const label = lo.label
   const span = lo === hi ? `${label} ${lo.number}` : `${plural(label)} ${lo.number}–${hi.number}`
@@ -207,14 +212,14 @@ function placeOn(big: BuilderPart, rounds: RoundInfo[], spots: Spot[]): { text: 
   const minIndex = Math.min(...spots.map((s) => s.index))
   const maxIndex = Math.max(...spots.map((s) => s.index))
 
-  if (big.type === 'circle') {
+  if (big.type === 'circle' || kindInfo(big).mount === 'out') {
     if (maxIndex <= 1) return { text: `to the middle of ${big.name} (${span})` }
     return { text: `${onto}, at the ${spots[Math.floor(spots.length / 2)].clock} o'clock position` }
   }
 
   // Right by the magic ring or the closing round there's no "front" to measure from
   if (minIndex === 0 && big.type !== 'cylinder') return { text: `to the top of ${big.name} (${span})` }
-  if (minIndex >= rounds.length - 2 && (big.type === 'sphere' || big.type === 'oval')) {
+  if (maxIndex === rounds.length - 1 && (big.type === 'sphere' || big.type === 'oval')) {
     return { text: `to the bottom of ${big.name} (${span})` }
   }
 
@@ -223,9 +228,13 @@ function placeOn(big: BuilderPart, rounds: RoundInfo[], spots: Spot[]): { text: 
     return { text: `${onto}, all the way around` }
   }
   const offset = Math.round(spots.reduce((sum, s) => sum + (s.aroundSts ?? 0), 0) / spots.length)
-  const side = offset === 0
-    ? 'at the center front'
-    : `${stitchWord(Math.abs(offset))} ${offset < 0 ? 'left' : 'right'} of the center front`
+  // Seen from behind, the canvas's right is on your left
+  const side = behind
+    ? (offset === 0 ? 'at the center back'
+      : `${stitchWord(Math.abs(offset))} ${offset < 0 ? 'right' : 'left'} of the center back (looking at the back)`)
+    : offset === 0
+      ? 'at the center front'
+      : `${stitchWord(Math.abs(offset))} ${offset < 0 ? 'left' : 'right'} of the center front`
   return { text: `${onto}, ${side}`, offset }
 }
 
@@ -293,7 +302,7 @@ function findJoin(a: BuilderPart, b: BuilderPart, ra: RoundInfo[], rb: RoundInfo
   const edge = onBig.filter((_, k) => onSmall[k].index === last)
   const seam = openEnded && edge.length > 0 ? edge : onBig
 
-  const place = placeOn(big, bigRounds, seam)
+  const place = placeOn(big, bigRounds, seam, small.depth < BEHIND)
   const { lo, hi } = roundRange(bigRounds, seam)
   return {
     small,
@@ -308,8 +317,9 @@ export function assemblyNotes(parts: BuilderPart[], patterns: PartPattern[]): st
   const rounds = parts.map((_, i) => parseRounds(patterns[i]?.rounds ?? []))
   // Face parts (snouts, noses, eyes) are sewn only to the piece they sit on, not everything they overlap
   const hosts = parts.map((p) => (kindInfo(p).mount === 'out' ? hostIndex(parts, rounds, p) : null))
-  const joined = (i: number, j: number) =>
-    hosts[i] === j || hosts[j] === i || (hosts[i] === null && hosts[j] === null)
+  const appendage = (i: number) => kindInfo(parts[i]).mount === 'none'
+  const joined = (i: number, j: number) => !(appendage(i) && appendage(j)) &&
+    (hosts[i] === j || hosts[j] === i || (hosts[i] === null && hosts[j] === null))
   const joins: Join[] = []
   for (let i = 0; i < parts.length; i++) {
     for (let j = i + 1; j < parts.length; j++) {
@@ -324,7 +334,7 @@ export function assemblyNotes(parts: BuilderPart[], patterns: PartPattern[]): st
   // say how far apart they are, the way patterns usually do
   return joins.map((join) => {
     const partner = joins.find((other) =>
-      other !== join && other.big === join.big &&
+      other !== join && other.big === join.big && other.small.kind === join.small.kind &&
       other.offset !== undefined && join.offset !== undefined &&
       Math.sign(other.offset) === -Math.sign(join.offset) && join.offset > 0 &&
       other.roundsOnBig[0] <= join.roundsOnBig[1] && join.roundsOnBig[0] <= other.roundsOnBig[1])
