@@ -189,7 +189,7 @@
 .paper-wrap {
   flex: none; margin: auto; padding: var(--space-4);
   width: calc((min(100cqw, 100cqh)) * var(--zoom, 1));
-  transition: width var(--dur) var(--ease);
+  /* no width transition: the canvas scrolls to keep the design centered right after a zoom */
 }
 .canvas {
   display: block; width: 100%; aspect-ratio: 1; touch-action: none; user-select: none;
@@ -288,6 +288,11 @@
 }
 .canvas-notice svg { flex: none; margin-top: 1px; color: var(--warning-text); }
 @keyframes notice-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+.canvas-alert { align-items: center; }
+.choice-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.canvas-alert .link { flex: none; font-weight: 700; }
+.size-mode { display: flex; width: 100%; box-shadow: none; }
+.size-mode > button { flex: 1; justify-content: center; font-size: var(--fs-xs); font-weight: 700; padding: 0 var(--space-2); }
 
 .size-finished { color: var(--text-muted); }
 .size-alert {

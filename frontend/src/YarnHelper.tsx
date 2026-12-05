@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { BuilderPart } from './types'
 import {
   checkCombo, describeGauge, designSize, fiberOf, hookLabel, sameGauge, shoppingList, sizeFactor, suggestHook,
@@ -16,12 +17,16 @@ interface Props {
   parts: BuilderPart[]
   patternGauge: Gauge | null          // the gauge the generated pattern was worked out for
   onKeepSize: () => void              // work the stitches out again for the new gauge
+  onRescale: (from: Gauge, to: Gauge) => void // scale the design for the new yarn (same stitch counts)
   busy: boolean
 }
 
 const inches = (v: number) => `${Math.round(v * 2) / 2}"`
 
-export function YarnHelper({ yarn, onYarn, ownGauge, onOwnGauge, gauge, parts, patternGauge, onKeepSize, busy }: Props) {
+export function YarnHelper({ yarn, onYarn, ownGauge, onOwnGauge, gauge, parts, patternGauge, onKeepSize, onRescale, busy }: Props) {
+  // The gauge when the helper was opened (or the last choice was made): when the yarn changes from
+  // it, ask whether to keep the design's finished size or rescale it for the new yarn
+  const [before, setBefore] = useState(gauge)
   const weight = weightOf(yarn.weight)
   const fiber = fiberOf(yarn.fiber)
   const suggested = suggestHook(yarn.weight)
@@ -42,6 +47,8 @@ export function YarnHelper({ yarn, onYarn, ownGauge, onOwnGauge, gauge, parts, p
   const grown = changed ? size.height * sizeFactor(patternGauge, gauge) : size.height
   const list = shoppingList(parts, gauge)
   const yarnWord = yarn.ownGauge ? 'yarn' : label
+  const askRescale = parts.length > 0 && !sameGauge(before, gauge)
+  const typical = size.height * sizeFactor(before, gauge)
 
   return (
     <div className="yarn-helper">
@@ -123,7 +130,23 @@ export function YarnHelper({ yarn, onYarn, ownGauge, onOwnGauge, gauge, parts, p
         </div>
       </details>
 
-      {parts.length > 0 && (
+      {askRescale ? (
+        <div className="size-change" role="group" aria-label="Design size for the new yarn">
+          <p>
+            Your design is <strong>{inches(size.height)} tall</strong>. In {yarn.ownGauge ? 'your gauge' : label}, the same
+            stitches make it about <strong>{inches(typical)}</strong>.
+          </p>
+          <div className="choice-row">
+            <button className="secondary" onClick={() => { setBefore(gauge); if (changed) onKeepSize() }} disabled={busy}>
+              Keep finished size ({inches(size.height)})
+            </button>
+            <button className="secondary" onClick={() => { onRescale(before, gauge); setBefore(gauge) }}>
+              Rescale to a typical size for this yarn (about {inches(typical)})
+            </button>
+          </div>
+          <p className="muted tip">Keeping the size works the stitches out again; rescaling keeps the stitch counts.</p>
+        </div>
+      ) : parts.length > 0 && (
         changed ? (
           <div className="size-change">
             <p>

@@ -106,13 +106,18 @@ export const EMBROIDERY_SWAP: Record<string, 'safetyEye' | 'stitchedNose'> = {
 
 const SAFETY_EYE_MM = [6, 8, 9, 10, 12, 14, 15, 16, 18, 20, 24, 30]
 
+// The store-bought safety eye size closest to a width in inches, in inches
+export function nearestSafetyEye(widthInches: number): number {
+  const mm = SAFETY_EYE_MM.reduce((best, m) => (Math.abs(m - widthInches * 25.4) < Math.abs(best - widthInches * 25.4) ? m : best))
+  return round3(mm / 25.4)
+}
+
 // The part with its tiny crocheted detail replaced: a safety eye of the nearest size, or an
 // embroidered nose of the same size
 export function swappedForEmbroidery(part: BuilderPart): BuilderPart {
   const kind = EMBROIDERY_SWAP[part.kind]
   if (kind === 'safetyEye') {
-    const mm = SAFETY_EYE_MM.reduce((best, m) => (Math.abs(m - part.width * 25.4) < Math.abs(best - part.width * 25.4) ? m : best))
-    const size = round3(mm / 25.4)
+    const size = nearestSafetyEye(part.width)
     return { ...part, kind, type: 'circle', width: size, height: size }
   }
   if (kind === 'stitchedNose') return { ...part, kind }

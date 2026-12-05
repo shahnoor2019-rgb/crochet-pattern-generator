@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  AlertTriangle, ArrowUpToLine, BookOpen, Copy, Eye, FlipHorizontal2, Maximize2, PanelRightClose, PenLine,
-  RotateCcw, Shapes, Trash2, X,
+  AlertTriangle, ArrowUpToLine, BookOpen, Copy, Eye, FlipHorizontal2, LocateFixed, Maximize2, PanelRightClose,
+  PenLine, RotateCcw, Shapes, Trash2, X,
 } from 'lucide-react'
 import { KINDS } from '../library'
 import { EMBROIDERY_SWAP, inches, smallest } from '../sizeLimits'
@@ -10,6 +10,8 @@ import type { PartLimits } from '../sizeLimits'
 import { aspectLock } from '../types'
 import type { BuilderPart } from '../types'
 import type { Project } from '../useProject'
+import { MAX_CANVAS, listNames } from '../scaleDesign'
+import { useStoredState } from '../useStoredState'
 import { describeGauge, designSize, hookLabel, partYarnLabel, yarnLabel } from '../yarn'
 import { WEIGHTS } from '../yarnData'
 import type { WeightId } from '../yarnData'
@@ -46,6 +48,37 @@ function NumberField({ label, value, onChange, step = 0.25, min, suffix, hint }:
 }
 
 const two = (v: number) => String(Math.round(v * 100) / 100)
+
+// A number that's applied on Enter, on leaving the field, or with the spinner arrows, not on every
+// keystroke: typing "12" shouldn't scale the design to 1 inch on the way
+function CommitField({ label, value, onCommit, step, min, hint }: {
+  label: string; value: number; onCommit: (v: number) => void; step: number; min: number; hint?: string
+}) {
+  const [draft, setDraft] = useState(two(value))
+  useEffect(() => setDraft(two(value)), [value])
+  const commit = (text: string) => {
+    const v = Number(text)
+    if (text !== '' && !Number.isNaN(v) && v >= min) onCommit(v)
+    else setDraft(two(value))
+  }
+  return (
+    <label className="field" title={hint}>
+      <span>{label}</span>
+      <span className="field-input">
+        <input type="number" className="tabular" value={draft} step={step} min={min}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            // a spinner arrow moves exactly one step from the current value: apply it straight away
+            const v = Number(e.target.value)
+            if (Math.abs(Math.abs(v - value) - step) < 1e-6) onCommit(v)
+          }}
+          onBlur={(e) => commit(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') commit((e.target as HTMLInputElement).value) }} />
+        <span className="suffix" aria-hidden="true">in</span>
+      </span>
+    </label>
+  )
+}
 
 // A size typed in inches. While typing nothing jumps around; on Enter or leaving the field it's
 // snapped to the nearest size the pattern can make. The spinner arrows step one round or row at a time.
@@ -146,20 +179,55 @@ export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern, o
     return warning ? [{ part, warning }] : []
   })
 
+  // What "Project size" changes: the design itself (its finished height), or only the drawing area
+  const [sizeMode, setSizeMode] = useStoredState<'scale' | 'canvas'>('crochet.v2.sizeMode', 'scale')
+
   if (!p) {
     const size = designSize(project.parts)
+    const hasParts = project.parts.length > 0
+    const scaling = sizeMode === 'scale' && hasParts
     return (
       <>
         {head('Project')}
         <div className="panel-scroll">
-          <Section title="Canvas">
-            <NumberField label="Project size" suffix="in" step={1} min={2} value={project.projectSize}
-              hint="How big the drawing area is"
-              onChange={(v) => { if (v >= 2 && v <= 48) project.setProjectSize(v) }} />
-            {project.parts.length > 0 && (
-              <p className="muted small">Your design: about {Math.round(size.height * 2) / 2}" tall × {Math.round(size.width * 2) / 2}" wide</p>
+          <Section title="Size">
+            {hasParts && (
+              <div className="pill-group size-mode" role="group" aria-label="What Project size changes">
+                <button type="button" className={sizeMode === 'scale' ? 'on' : ''} aria-pressed={sizeMode === 'scale'}
+                  onClick={() => setSizeMode('scale')}>Scale design</button>
+                <button type="button" className={sizeMode === 'canvas' ? 'on' : ''} aria-pressed={sizeMode === 'canvas'}
+                  onClick={() => setSizeMode('canvas')}>Resize canvas only</button>
+              </div>
+            )}
+            {scaling ? (
+              <CommitField label="Project size (finished height)" step={0.5} min={0.5}
+                value={Math.round(project.designHeight * 10) / 10}
+                hint="How tall the finished toy is. Every part grows or shrinks together."
+                onCommit={(v) => project.scaleDesignTo(Math.min(v, MAX_CANVAS / 1.25))} />
+            ) : (
+              <CommitField label="Canvas size" step={1} min={2} value={project.projectSize}
+                hint="How big the drawing area is. Your design keeps its size."
+                onCommit={(v) => project.resizeCanvas(Math.min(MAX_CANVAS, Math.round(v)))} />
+            )}
+            {hasParts && (
+              <p className="muted small">
+                Your design: about {Math.round(size.height * 2) / 2}" tall × {Math.round(size.width * 2) / 2}" wide
+                {scaling ? ` on a ${project.projectSize}" canvas` : ''}
+              </p>
             )}
           </Section>
+
+          {project.offCanvas.length > 0 && (
+            <Section title="Off the canvas">
+              <p className="small">
+                {listNames(project.offCanvas.map((part) => part.name))} {project.offCanvas.length === 1 ? 'is' : 'are'} outside
+                the canvas.
+              </p>
+              <button type="button" className="btn btn-soft btn-block" onClick={project.bringBack}>
+                <LocateFixed size={16} aria-hidden="true" /><span>Bring back onto the canvas</span>
+              </button>
+            </Section>
+          )}
 
           {(project.tooSmall.length > 0 || bigParts.length > 0) && (
             <Section title="Needs attention">
