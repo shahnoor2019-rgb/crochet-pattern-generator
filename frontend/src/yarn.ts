@@ -1,7 +1,7 @@
 import { boundingHalfSize } from './assembly'
 import { kindInfo } from './library'
 import { radiusAt } from './shape3d'
-import type { BuilderPart } from './types'
+import type { BuilderPart, PartYarn } from './types'
 import {
   FIBERS, HOOKS, STITCH_WIDTH, TOO_LOOSE, TOO_TIGHT, WEIGHTS, WPI_CUTOFFS,
   YARN_EXTRA, YARN_PER_STITCH, YARN_ROUND_TO,
@@ -103,6 +103,14 @@ export function estimateGauge(choice: Pick<YarnChoice, 'weight' | 'fiber' | 'hoo
   return { stitchesPerInch: quarter(stitchesPerInch), rowsPerInch: quarter(stitchesPerInch * fiber.rows) }
 }
 
+// The gauge a part is worked at: its own yarn's, or the project's
+export function partGauge(part: Pick<BuilderPart, 'yarn'>, projectGauge: Gauge): Gauge {
+  return part.yarn ? estimateGauge({ ...part.yarn, wpi: null }) : projectGauge
+}
+
+// "sport cotton"
+export const partYarnLabel = (y: PartYarn) => `${weightOf(y.weight).short} ${fiberOf(y.fiber).short}`
+
 const short = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0$/, ''))
 
 // "about 5 sc and 5.5 rows per inch"
@@ -153,7 +161,7 @@ const FLATTENED: Record<string, number> = { wing: 0.65, floppyEar: 0.7, roundEar
 export function surfaceArea(part: BuilderPart): number {
   const { width: w, height: h } = part
   const info = kindInfo(part)
-  if (part.kind === 'safetyEye' || info.look === 'sleepyEye') return 0
+  if (part.kind === 'safetyEye' || part.kind === 'stitchedNose' || info.look === 'sleepyEye') return 0
   if (info.mount === 'out') {
     // a low dome or flat piece facing out
     const disc = (Math.PI * w * h) / 4
@@ -183,6 +191,7 @@ export interface ShoppingItem {
   name: string   // "Brown"
   yards: number  // rounded up, with a little extra
   parts: string[]
+  yarn?: PartYarn // set when these parts use their own yarn instead of the project's
 }
 
 export interface ShoppingList {
@@ -191,21 +200,24 @@ export interface ShoppingList {
 }
 
 export function shoppingList(parts: BuilderPart[], gauge: Gauge): ShoppingList {
-  const byColor = new Map<string, { yards: number; parts: string[] }>()
+  // one entry per color and yarn: a part in its own thinner yarn is a separate ball to buy
+  const byYarn = new Map<string, { color: string; yarn?: PartYarn; yards: number; parts: string[] }>()
   for (const p of parts) {
-    const yards = partYards(p, gauge)
+    const yards = partYards(p, partGauge(p, gauge))
     if (yards <= 0) continue
     const color = p.color.toLowerCase()
-    const entry = byColor.get(color) ?? { yards: 0, parts: [] }
+    const key = p.yarn ? `${color}|${p.yarn.weight}|${p.yarn.fiber}` : color
+    const entry = byYarn.get(key) ?? { color, yarn: p.yarn, yards: 0, parts: [] }
     entry.yards += yards
     entry.parts.push(p.name)
-    byColor.set(color, entry)
+    byYarn.set(key, entry)
   }
-  const yarn = [...byColor].map(([color, { yards, parts }]) => ({
+  const yarn = [...byYarn.values()].map(({ color, yarn, yards, parts }) => ({
     color,
     name: colorName(color),
     yards: Math.max(YARN_ROUND_TO, Math.ceil((yards * (1 + YARN_EXTRA)) / YARN_ROUND_TO) * YARN_ROUND_TO),
     parts,
+    ...(yarn ? { yarn } : {}),
   })).sort((a, b) => b.yards - a.yards)
 
   const eyes = new Map<number, number>()

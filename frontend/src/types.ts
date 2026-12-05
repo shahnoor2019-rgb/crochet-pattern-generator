@@ -1,3 +1,5 @@
+import type { FiberId, WeightId } from './yarnData'
+
 export type ShapeType = 'sphere' | 'oval' | 'halfSphere' | 'cylinder' | 'cone' | 'circle' | 'rectangle'
 
 export interface BuilderPart {
@@ -15,6 +17,14 @@ export interface BuilderPart {
   tiltY?: number   // degrees, turned to the side; 3D only
   color: string
   profile?: CustomProfile // only for drawn custom shapes (kind 'custom')
+  yarn?: PartYarn  // made in a different yarn from the rest (e.g. a thinner one for a tiny nose)
+}
+
+// A part's own yarn and hook, when it isn't made in the project's yarn
+export interface PartYarn {
+  weight: WeightId
+  fiber: FiberId
+  hookMm: number
 }
 
 export interface ProfilePoint {

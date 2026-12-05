@@ -276,6 +276,42 @@
 .shortcuts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); color: var(--text-muted); }
 .start-over { margin-top: var(--space-4); color: var(--text-muted); }
 
+/* ---------- Size limits ---------- */
+.canvas-notice {
+  position: absolute; left: 50%; top: var(--space-3); z-index: 8; transform: translateX(-50%);
+  display: flex; align-items: flex-start; gap: var(--space-2);
+  width: max-content; max-width: min(520px, calc(100% - 32px)); padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius); background: var(--panel); color: var(--text);
+  border: 1.5px solid var(--warning-border); box-shadow: var(--shadow-md);
+  font-size: var(--fs-sm); line-height: 1.4;
+  animation: notice-in var(--dur) var(--ease);
+}
+.canvas-notice svg { flex: none; margin-top: 1px; color: var(--warning-text); }
+@keyframes notice-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+
+.size-finished { color: var(--text-muted); }
+.size-alert {
+  display: grid; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius);
+  background: var(--warning-bg); border: 1px solid var(--warning-border); color: var(--warning-text);
+  font-size: var(--fs-sm);
+}
+.size-alert > p { display: flex; gap: 6px; align-items: flex-start; }
+.size-alert > p svg { flex: none; margin-top: 2px; }
+.size-fixes { display: grid; gap: 6px; }
+.size-fixes .btn { justify-content: flex-start; height: auto; min-height: 36px; padding: 6px var(--space-3);
+  white-space: normal; text-align: left; background: var(--panel); color: var(--text); }
+
+.attention-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.attention-list button {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 6px var(--space-2);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); text-align: left;
+  font: 600 var(--fs-sm) / 1.3 var(--font-body);
+}
+.attention-list button:hover { border-color: var(--warning-border); background: var(--warning-bg); }
+.attention-list .grow { flex: 1; min-width: 0; }
+.too-small-mark { animation: pulse-warn 1.6s var(--ease) infinite alternate; }
+@keyframes pulse-warn { from { opacity: 1; } to { opacity: 0.55; } }
+
 /* ==========================================================================
    Pattern mode: a readable document
    ========================================================================== */

@@ -32,6 +32,7 @@ const TEXT_PAIRS: [string, string][] = [
   ...(['lavender', 'mint', 'butter', 'blue', 'peach'].map((a) => ['on-accent', a]) as [string, string][]),
   ['danger', 'danger-bg'], ['danger', 'panel'], ['warning-text', 'warning-bg'], ['success', 'panel'],
   ['paper-ink', 'paper'], ['paper-label', 'paper'], ['paper-select', 'paper'],
+  ['paper-warn', 'paper'],
 ]
 // [mark, background]: rings, outlines, icons that aren't text
 const UI_PAIRS: [string, string][] = [['primary-strong', 'bg'], ['primary-strong', 'panel']]

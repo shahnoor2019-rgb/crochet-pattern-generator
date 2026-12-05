@@ -41,6 +41,7 @@
   --paper-label: #75656f;
   --paper-ink: #4a3b47;
   --paper-select: #b84f6a;  /* selection outline and size label on the paper */
+  --paper-warn: #a35a00;    /* parts too small for their yarn */
   --stage: radial-gradient(circle at 50% 35%, #fffdfb, #fbeee9);
 
   --overlay: rgba(58, 42, 54, 0.4);
@@ -126,6 +127,7 @@
     --paper-label: #6e5e68;
     --paper-ink: #4a3b47;
     --paper-select: #b34a66;
+    --paper-warn: #9a5400;
     --stage: radial-gradient(circle at 50% 35%, #3f3447, #2a2230);
 
     --overlay: rgba(10, 6, 12, 0.6);

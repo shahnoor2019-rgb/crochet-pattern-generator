@@ -3,6 +3,7 @@ import { outDepth } from './surface'
 import { radiusAt } from './shape3d'
 import type { BuilderPart, PartPattern } from './types'
 import { colorName, fiberOf, hookLabel, shoppingList, weightOf } from './yarn'
+import type { PartYarn } from './types'
 import type { Gauge, YarnChoice } from './yarn'
 
 // What you need to make the design, the way a published pattern lists it at the top.
@@ -19,7 +20,7 @@ const FIBERFILL_ROUND_TO = 5
 const STUFFING: Record<string, number> = {
   sphere: 1, oval: 1, cylinder: 0.8, cone: 0.8, halfSphere: 0.6, circle: 0, rectangle: 0,
   roundHead: 1, eggBody: 1, pearBody: 1, custom: 1,
-  snout: 0.6, muzzle: 0.6, beak: 0.5, nose: 0, safetyEye: 0, roundEye: 0, ovalEye: 0, sleepyEye: 0,
+  snout: 0.6, muzzle: 0.6, beak: 0.5, nose: 0, stitchedNose: 0, safetyEye: 0, roundEye: 0, ovalEye: 0, sleepyEye: 0,
   roundEar: 0, flatEar: 0, pointyEar: 0, floppyEar: 0, wing: 0,
   arm: 0.8, leg: 0.8, paw: 0.6, tail: 0.6,
 }
@@ -56,7 +57,9 @@ export interface Materials {
   optional: string[]
 }
 
-const EMBROIDERED = new Set(['sleepyEye'])
+// embroidered, not crocheted: these use floss, not yarn
+const EMBROIDERED = new Set(['sleepyEye', 'stitchedNose'])
+const embroidered = (p: BuilderPart) => EMBROIDERED.has(p.kind) || kindInfo(p).look === 'sleepyEye'
 const POSABLE = new Set(['arm', 'leg', 'tail'])
 const SITTING_BODIES = new Set(['eggBody', 'pearBody'])
 
@@ -65,17 +68,26 @@ const list = (names: string[]) =>
 
 export function materialsFor(parts: BuilderPart[], gauge: Gauge, yarn: YarnChoice): Materials {
   // embroidered features are done in floss (under Notions), not yarn
-  const shopping = shoppingList(parts.filter((p) => !EMBROIDERED.has(kindInfo(p).look)), gauge)
-  const kind = `${weightOf(yarn.weight).name.toLowerCase()} (${weightOf(yarn.weight).short}) ${fiberOf(yarn.fiber).short}`
+  const shopping = shoppingList(parts.filter((p) => !embroidered(p)), gauge)
+  const describe = (y: Pick<PartYarn, 'weight' | 'fiber'>) =>
+    `${weightOf(y.weight).name.toLowerCase()} (${weightOf(y.weight).short}) ${fiberOf(y.fiber).short}`
   const grams = stuffingGrams(parts)
 
   // Embroidery floss for embroidered features, by color
-  const embroidered = parts.filter((p) => EMBROIDERED.has(kindInfo(p).look))
-  const floss = [...new Set(embroidered.map((p) => colorName(p.color).toLowerCase()))]
+  const stitched = parts.filter(embroidered)
+  const floss = [...new Set(stitched.map((p) => colorName(p.color).toLowerCase()))]
   const notions = ['Stitch markers', 'Tapestry needle', 'Scissors']
-  if (embroidered.length > 0) {
-    notions.push(`Embroidery floss (${list(floss)}) for ${list([...new Set(embroidered.map((p) => p.name))])}`)
+  if (stitched.length > 0) {
+    notions.push(`Embroidery floss (${list(floss)}) for ${list([...new Set(stitched.map((p) => p.name))])}`)
   }
+
+  // Parts in their own yarn need their own hook too
+  const ownHooks = new Map<number, string[]>()
+  for (const p of parts.filter((p) => p.yarn && p.yarn.hookMm !== yarn.hookMm && !embroidered(p))) {
+    ownHooks.set(p.yarn!.hookMm, [...(ownHooks.get(p.yarn!.hookMm) ?? []), p.name])
+  }
+  const hook = ownHooks.size === 0 ? hookLabel(yarn.hookMm)
+    : [hookLabel(yarn.hookMm), ...[...ownHooks].map(([mm, names]) => `${hookLabel(mm)} for ${list(names)}`)].join('; ')
 
   // Optional extras, only when they'd help: wire long thin limbs; weight a body that sits
   const optional: string[] = []
@@ -85,8 +97,12 @@ export function materialsFor(parts: BuilderPart[], gauge: Gauge, yarn: YarnChoic
   if (body) optional.push(`Poly pellets, a spoonful in the bottom of ${body.name} so it sits steady`)
 
   return {
-    yarn: shopping.yarn.map((y) => ({ color: y.color, text: `${y.name}, ${kind}: about ${y.yards} yd` })),
-    hook: hookLabel(yarn.hookMm),
+    yarn: shopping.yarn.map((y) => ({
+      color: y.color,
+      text: y.yarn ? `${y.name}, ${describe(y.yarn)} for ${list(y.parts)}: about ${y.yards} yd`
+        : `${y.name}, ${describe(yarn)}: about ${y.yards} yd`,
+    })),
+    hook,
     safetyEyes: shopping.safetyEyes.map((e) => `${e.count} × ${e.mm} mm safety eye${e.count === 1 ? '' : 's'}`),
     stuffing: grams > 0 ? `Polyester fiberfill: about ${grams} g (${Math.max(0.5, Math.ceil((grams / 28.35) * 2) / 2)} oz)` : null,
     notions,

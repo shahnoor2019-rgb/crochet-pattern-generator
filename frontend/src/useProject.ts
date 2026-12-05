@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { assemblyNotes, eyePlacementNotes } from './assembly'
 import { API_BASE } from './config'
 import { profileInInches } from './customShape'
@@ -9,12 +9,24 @@ import type { CustomShapeDraft } from './ProfileEditor'
 import { placeParts } from './surface'
 import { partsOf } from './templates'
 import type { Template } from './templates'
-import { aspectLock, withDefaults } from './types'
-import type { BuilderPart, PartPattern } from './types'
+import {
+  EMBROIDERY_SWAP, enlargedToMinimum, isTooSmall, limitsOf, resize, scaleToFit, scaled, swappedForEmbroidery,
+  tooSmallMessage,
+} from './sizeLimits'
+import type { PartLimits } from './sizeLimits'
+import { withDefaults } from './types'
+import type { BuilderPart, PartPattern, PartYarn } from './types'
 import { useHistory } from './useHistory'
+import { useLimits } from './useLimits'
+import { useSizeCheck } from './useSizeCheck'
 import { useStoredState } from './useStoredState'
-import { DEFAULT_YARN, describeGauge, designSize, estimateGauge, hookLabel } from './yarn'
+import {
+  DEFAULT_YARN, describeGauge, designSize, estimateGauge, hookLabel, partGauge, partYarnLabel, suggestHook,
+  yarnLabel,
+} from './yarn'
 import type { Gauge, YarnChoice } from './yarn'
+import { WEIGHTS } from './yarnData'
+import type { FiberId } from './yarnData'
 
 // Everything about the project you're working on: the design, its undo history, the yarn, the
 // generated pattern and your progress. All of it is saved in the browser as you go.
@@ -36,6 +48,19 @@ export const progressKey = (result: PartPattern, index: number) => `${index}-${r
 
 // What a generated pattern was made from, to notice when the design has changed since
 const fingerprint = (parts: BuilderPart[], gauge: Gauge) => JSON.stringify([parts, gauge])
+
+// Plush yarns rarely come thin, so small details in a thinner yarn are made in acrylic instead
+const PLUSH = new Set<FiberId>(['chenille', 'velvet'])
+
+// A part as the backend wants it, for /generate and /limits/check
+function partInput(p: BuilderPart, gauge: Gauge) {
+  return {
+    name: p.name, type: p.type, kind: p.kind,
+    profile: p.kind === 'custom' ? profileInInches(p) : undefined,
+    diameter: p.width, height: p.height,
+    gauge: p.yarn ? partGauge(p, gauge) : undefined,
+  }
+}
 
 export function useProject() {
   // ---------- Saved in the browser ----------
@@ -80,6 +105,28 @@ export function useProject() {
     [parts, canvasSize, selected])
   const selectedHost = parts.find((p) => p.id === hostId) ?? null
 
+  // The latest parts, for steps that finish after waiting on the server
+  const latest = useRef(parts)
+  useEffect(() => { latest.current = parts }, [parts])
+
+  // ---------- Size limits: what each part can really be crocheted at ----------
+  const limits = useLimits([gauge, ...parts.filter((p) => p.yarn).map((p) => partGauge(p, gauge))])
+  const limitsFor = (p: BuilderPart): PartLimits | null => limitsOf(limits.get(partGauge(p, gauge)), p)
+  const yarnName = yarn.ownGauge ? 'your gauge' : yarnLabel(yarn)
+  const yarnOf = (p: BuilderPart) => (p.yarn ? partYarnLabel(p.yarn) : yarnName)
+  // Too small for their yarn: highlighted on the canvas and listed in the inspector (never deleted)
+  const tooSmall = parts.filter((p) => isTooSmall(limitsFor(p), p.width, p.height))
+  const tooSmallIds = new Set(tooSmall.map((p) => p.id))
+  const smallMessage = (p: BuilderPart) => {
+    const l = limitsFor(p)
+    return l ? tooSmallMessage(l, yarnOf(p)) : ''
+  }
+  const checks = useSizeCheck(parts, { gauge, parts: parts.map((p) => partInput(p, gauge)) })
+
+  // A short message shown over the canvas for a few seconds
+  const [notice, setNotice] = useState<{ text: string; id: number } | null>(null)
+  const notify = (text: string) => setNotice({ text, id: Date.now() })
+
   // ---------- Editing parts ----------
   function addPart(preset: Preset) {
     // Basic shapes are numbered from 1 ("Sphere 1"); named parts only from the second ("Ear 2")
@@ -102,11 +149,78 @@ export function useProject() {
       `${selected.id}:${Object.keys(changes).sort().join(',')}`)
   }
 
+  // Typed in the inspector: snapped to a size the pattern can make, never below the minimum
   function setSize(dimension: 'width' | 'height', value: number) {
     if (!selected || Number.isNaN(value) || value <= 0) return
-    const lock = aspectLock(selected.type)
-    if (lock !== null) updateSelected({ width: value, height: value * lock })
-    else updateSelected(dimension === 'width' ? { width: value } : { height: value })
+    const l = limitsFor(selected)
+    const asked = dimension === 'width' ? { w: value, h: selected.height } : { w: selected.width, h: value }
+    const next = resize(selected, l, asked.w, asked.h)
+    if (next.tooSmall && l) notify(tooSmallMessage(l, yarnOf(selected)))
+    updateSelected({ width: next.width, height: next.height })
+  }
+
+  // Dragged in 2D past the minimum: the drag stops there and says why
+  function onTooSmall(part: BuilderPart) {
+    const message = smallMessage(part)
+    if (message && notice?.text !== message) notify(message)
+  }
+
+  // ---------- Fixes for parts that are too small for their yarn ----------
+  const replacePart = (id: number, next: (p: BuilderPart) => BuilderPart) =>
+    setParts(latest.current.map((p) => (p.id === id ? next(p) : p)))
+
+  function enlargeToMinimum(ids: number[]) {
+    const fix = new Set(ids)
+    setParts(latest.current.map((p) => {
+      const l = limitsFor(p)
+      if (!fix.has(p.id) || !l) return p
+      const { width, height } = enlargedToMinimum(p, l)
+      return { ...p, width, height }
+    }))
+  }
+
+  function swapForEmbroidery(id: number) {
+    const part = latest.current.find((p) => p.id === id)
+    if (!part || !EMBROIDERY_SWAP[part.kind]) return
+    const next = swappedForEmbroidery(part)
+    replacePart(id, () => next)
+    notify(next.kind === 'safetyEye'
+      ? `${part.name} is now a ${Math.round(next.width * 25.4)} mm safety eye.`
+      : `${part.name} is now embroidered instead of crocheted.`)
+  }
+
+  function setPartYarn(id: number, partYarn: PartYarn | undefined) {
+    replacePart(id, (p) => {
+      if (partYarn) return { ...p, yarn: partYarn }
+      const { yarn: _own, ...rest } = p
+      return rest
+    })
+  }
+
+  // A part's own yarn of the given weight: the project's fiber (acrylic for plush yarns, which
+  // rarely come thin) and the usual amigurumi hook for it
+  const yarnOfWeight = (weight: PartYarn['weight']): PartYarn =>
+    ({ weight, fiber: PLUSH.has(yarn.fiber) ? 'acrylic' : yarn.fiber, hookMm: suggestHook(weight) })
+
+  // The thickest yarn thinner than this part's that can make it at its size
+  async function thinnerYarnFor(id: number) {
+    const part = latest.current.find((p) => p.id === id)
+    if (!part) return
+    const from = WEIGHTS.findIndex((w) => w.id === (part.yarn?.weight ?? yarn.weight))
+    for (let i = from - 1; i >= 0; i--) {
+      const choice = yarnOfWeight(WEIGHTS[i].id)
+      const table = await limits.load(estimateGauge({ ...choice, wpi: null }))
+      if (!table) {
+        notify('Could not reach the pattern server to check yarn sizes.')
+        return
+      }
+      if (!isTooSmall(limitsOf(table, part), part.width, part.height)) {
+        setPartYarn(id, choice)
+        notify(`${part.name} is now made in ${partYarnLabel(choice)} yarn on a ${hookLabel(choice.hookMm)} hook.`)
+        return
+      }
+    }
+    notify(`Even the thinnest yarn can't make ${part.name} this small. Enlarge it, or embroider it instead.`)
   }
 
   function deleteSelected() {
@@ -179,12 +293,27 @@ export function useProject() {
   }
 
   // Load a template (or a blank canvas) in place of the current design. Undo brings it back.
+  // Your yarn and gauge stay as they are: the template's parts are its finished size in inches.
+  // If some parts would be too small to crochet in your yarn, the whole template grows until they aren't.
   function startFrom(template: Template | null) {
     if (parts.length > 0 && !window.confirm('Replace your current design?')) return false
-    setParts(template ? partsOf(template) : [])
-    // your yarn and gauge stay as they are: the template's parts are its finished size in inches
-    if (template) setProjectSize(template.projectSize)
     clearPattern()
+    if (!template) {
+      setParts([])
+      return true
+    }
+    const table = limits.get(gauge)
+    const base = partsOf(template)
+    const factor = scaleToFit(base, (p) => limitsOf(table, p))
+    setParts(scaled(base, factor))
+    setProjectSize(Math.ceil(template.projectSize * factor))
+    if (factor > 1) {
+      const tall = Math.round(designSize(base).height * factor * 2) / 2
+      const because = base.filter((p) => isTooSmall(limitsOf(table, p), p.width, p.height)).map((p) => p.name)
+      const names = because.length <= 2 ? because.join(' and ') : `${because.slice(0, -1).join(', ')} and ${because.at(-1)}`
+      notify(`Scaled ${template.name} up ${factor}× (about ${tall} in tall) so ${names} can be crocheted in ${yarnName}. `
+        + 'For a smaller toy, pick a thinner yarn in Yarn & hook before choosing the template.')
+    }
     return true
   }
 
@@ -201,14 +330,7 @@ export function useProject() {
       const response = await fetch(`${API_BASE}/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gauge,
-          parts: parts.map((p) => ({
-            name: p.name, type: p.type, kind: p.kind,
-            profile: p.kind === 'custom' ? profileInInches(p) : undefined,
-            diameter: p.width, height: p.height,
-          })),
-        }),
+        body: JSON.stringify({ gauge, parts: parts.map((p) => partInput(p, gauge)) }),
       })
       const data = await response.json()
       if (!response.ok) {
@@ -257,6 +379,8 @@ export function useProject() {
     parts, setParts, setPartsByGesture, editPart, onGesture, history,
     selectedId, setSelectedId, selected, selectedHost,
     addPart, updateSelected, setSize, deleteSelected, duplicateSelected, mirrorSelected, bringToFront,
+    limitsFor, tooSmall, tooSmallIds, smallMessage, checks, yarnName, yarnOf, onTooSmall, notice, notify,
+    enlargeToMinimum, swapForEmbroidery, thinnerYarnFor, setPartYarn, yarnOfWeight,
     editing, setEditing, editorInitial, saveCustomShape,
     startOver, startFrom,
     results, notes, patternGauge, stale, generate, loading, error,

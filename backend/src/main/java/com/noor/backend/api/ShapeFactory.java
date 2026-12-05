@@ -66,6 +66,7 @@ public class ShapeFactory {
                     List.of("Fasten off, leaving a long tail, and sew it on flat.",
                             "Embroider a small white highlight near the top."));
             case "sleepyEye" -> new EmbroideredEye(d);
+            case "stitchedNose" -> new EmbroideredNose(d, h);
 
             // Drawn by the user as a side profile
             case "custom" -> custom(part.profile());

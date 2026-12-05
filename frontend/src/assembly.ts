@@ -427,7 +427,7 @@ function hostIndex(parts: BuilderPart[], rounds: RoundInfo[][], part: BuilderPar
 export function eyePlacementNotes(parts: BuilderPart[], patterns: PartPattern[]): Map<number, string> {
   const rounds = parts.map((_, i) => parseRounds(patterns[i]?.rounds ?? []))
   const notes = new Map<number, string>()
-  const eyes = parts.filter((p) => p.kind === 'safetyEye' || p.kind === 'sleepyEye')
+  const eyes = parts.filter((p) => p.kind === 'safetyEye' || p.kind === 'sleepyEye' || p.kind === 'stitchedNose')
 
   const hostOf = (eye: BuilderPart) => hostIndex(parts, rounds, eye)
 

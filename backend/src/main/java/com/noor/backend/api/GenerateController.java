@@ -21,7 +21,12 @@ public class GenerateController {
     public GenerateResponse generate(@Valid @RequestBody GenerateRequest request) {
         Gauge gauge = gauge(request.gauge());
         List<GenerateResponse.PartPattern> parts = request.parts().stream()
-                .map(part -> pattern(part.name(), part.type(), ShapeFactory.create(part), gauge))
+                .map(part -> {
+                    // sizes are checked against the size rules: see PartSizing
+                    PartSizing.Worked w = PartSizing.work(part, gauge);
+                    return new GenerateResponse.PartPattern(part.name(), part.type(), w.roundCount(),
+                            w.rounds().stream().map(Round::toString).toList(), w.warnings());
+                })
                 .toList();
         return new GenerateResponse(parts);
     }

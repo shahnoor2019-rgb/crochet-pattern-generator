@@ -1,6 +1,6 @@
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Box, Columns2, LayoutTemplate, Magnet, Maximize, Minus, Move3d, Plus, Rotate3d, Shapes, SlidersHorizontal, Square } from 'lucide-react'
+import { Box, Columns2, Info, LayoutTemplate, Magnet, Maximize, Minus, Move3d, Plus, Rotate3d, Shapes, SlidersHorizontal, Square } from 'lucide-react'
 import { Builder } from '../Builder'
 import type { GizmoMode, TextureQuality } from '../Preview3D'
 import type { Project } from '../useProject'
@@ -44,6 +44,15 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
   const show3d = view !== '2d'
   const step = (by: number) => onZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((zoom + by) * 4) / 4)))
   const empty = project.parts.length === 0
+
+  // Messages like "Too small for super bulky chenille…" fade out after a few seconds
+  const [notice, setNotice] = useState(project.notice)
+  useEffect(() => {
+    setNotice(project.notice)
+    if (!project.notice) return
+    const timer = setTimeout(() => setNotice(null), project.notice.text.length > 90 ? 7000 : 4000)
+    return () => clearTimeout(timer)
+  }, [project.notice])
 
   return (
     <section className="canvas-area" aria-label="Canvas">
@@ -93,7 +102,8 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
           <div className="stage stage-2d" style={{ '--zoom': zoom } as CSSProperties}>
             <div className="paper-wrap">
               <Builder parts={project.parts} onChange={project.setPartsByGesture} onGesture={project.onGesture}
-                selectedId={project.selectedId} onSelect={project.setSelectedId} size={project.canvasSize} />
+                selectedId={project.selectedId} onSelect={project.setSelectedId} size={project.canvasSize}
+                limitsFor={project.limitsFor} flagged={project.tooSmallIds} onTooSmall={project.onTooSmall} />
             </div>
           </div>
         )}
@@ -106,6 +116,12 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
                 onGesture={project.onGesture} fiber={project.yarn.fiber} quality={quality} zoom={zoom} />
             </Suspense>
             {view === 'split' && <span className="stage-label">3D · drag to spin</span>}
+          </div>
+        )}
+
+        {notice && (
+          <div className="canvas-notice" role="status" key={notice.id}>
+            <Info size={18} aria-hidden="true" /><span>{notice.text}</span>
           </div>
         )}
 

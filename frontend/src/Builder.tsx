@@ -3,6 +3,8 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import { ShapeGraphic } from './ShapeGraphic'
 import { boundingHalfSize } from './assembly'
 import { kindInfo } from './library'
+import { resize } from './sizeLimits'
+import type { PartLimits } from './sizeLimits'
 import { aspectLock } from './types'
 import type { BuilderPart } from './types'
 
@@ -13,6 +15,9 @@ interface Props {
   selectedId: number | null
   onSelect: (id: number | null) => void
   size: number // canvas size in inches
+  limitsFor?: (part: BuilderPart) => PartLimits | null // real crochet sizes to snap to
+  flagged?: Set<number>                                // parts too small for their yarn
+  onTooSmall?: (part: BuilderPart) => void             // a resize was stopped at the minimum
 }
 
 interface Drag {
@@ -27,12 +32,14 @@ const snap = (value: number, step: number) => Math.round(value / step) * step
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 const toRadians = (degrees: number) => (degrees * Math.PI) / 180
 
+const two = (v: number) => Math.round(v * 100) / 100
+
 function sizeLabel(p: BuilderPart) {
-  const size = aspectLock(p.type) !== null ? `${p.width}" diameter` : `${p.width}" × ${p.height}"`
+  const size = aspectLock(p.type) !== null ? `${two(p.width)}" diameter` : `${two(p.width)}" × ${two(p.height)}"`
   return p.rotation ? `${size} · ${p.rotation}°` : size
 }
 
-export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size }: Props) {
+export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size, limitsFor, flagged, onTooSmall }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<Drag | null>(null)
   const u = size / 40 // scales text and handles with the canvas size
@@ -81,12 +88,26 @@ export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size
       const sin = Math.sin(t)
       const localDx = dx * cos + dy * sin
       const localDy = -dx * sin + dy * cos
-      let w = Math.max(0.25, snap(o.width + localDx, 0.25))
-      let h = Math.max(0.25, snap(o.height + localDy, 0.25))
       const lock = aspectLock(o.type)
-      if (lock !== null) {
-        w = Math.max(w, snap(h / lock, 0.25))
-        h = w * lock
+      const limits = limitsFor?.(o) ?? null
+      let w: number
+      let h: number
+      if (limits) {
+        // snap to sizes the pattern can really make: whole increase rounds across, whole rows down
+        let askW = Math.max(0.05, o.width + localDx)
+        const askH = Math.max(0.05, o.height + localDy)
+        if (lock !== null) askW = Math.max(askW, askH / lock)
+        const next = resize(o, limits, askW, askH)
+        if (next.tooSmall) onTooSmall?.(o)
+        w = next.width
+        h = next.height
+      } else {
+        w = Math.max(0.25, snap(o.width + localDx, 0.25))
+        h = Math.max(0.25, snap(o.height + localDy, 0.25))
+        if (lock !== null) {
+          w = Math.max(w, snap(h / lock, 0.25))
+          h = w * lock
+        }
       }
       const dw = (w - o.width) / 2
       const dh = (h - o.height) / 2
@@ -137,6 +158,19 @@ export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size
             <ShapeGraphic type={p.type} look={kindInfo(p).look} profile={p.profile} cx={p.x} cy={p.y} width={p.width} height={p.height}
               color={p.color} stroke={u * 0.12} />
           </g>
+          {/* too small to crochet in its yarn: a dashed warning ring and a "!" */}
+          {flagged?.has(p.id) && (
+            <g transform={`rotate(${p.rotation} ${p.x} ${p.y})`} pointerEvents="none" className="too-small-mark">
+              <rect x={p.x - p.width / 2 - u * 0.4} y={p.y - p.height / 2 - u * 0.4}
+                width={p.width + u * 0.8} height={p.height + u * 0.8} rx={u * 0.6}
+                fill="none" strokeWidth={u * 0.14} strokeDasharray={`${u * 0.5} ${u * 0.35}`}
+                style={{ stroke: 'var(--paper-warn)' }} />
+              <circle cx={p.x + p.width / 2 + u * 0.4} cy={p.y - p.height / 2 - u * 0.4} r={u * 0.75}
+                style={{ fill: 'var(--paper-warn)' }} />
+              <text x={p.x + p.width / 2 + u * 0.4} y={p.y - p.height / 2 - u * 0.4 + u * 0.38} textAnchor="middle"
+                fontSize={u * 1.1} fontWeight={700} style={{ fill: 'var(--paper)' }}>!</text>
+            </g>
+          )}
           {/* small parts like eyes only show their name when selected, so labels don't pile up */}
           {(Math.min(p.width, p.height) >= 0.6 || p.id === selectedId) && (
             <text x={p.x} y={p.y + u * 0.35} textAnchor="middle" fontSize={u * 0.9}

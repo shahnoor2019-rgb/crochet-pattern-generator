@@ -13,6 +13,7 @@ import type { BuilderPart, ShapeType } from './types'
 import { FIBER_LOOKS, HALO_SHELLS, useYarnTextures, whiteTexture } from './yarnTexture'
 import type { TextureQuality } from './yarnTexture'
 import type { FiberId } from './yarnData'
+import { estimateGauge } from './yarn'
 
 export type GizmoMode = 'translate' | 'rotate'
 export type { TextureQuality }
@@ -388,7 +389,10 @@ function Scene({ parts, selectedId, onSelect, size, stitchesPerInch, rowsPerInch
 
       {parts.map((p) => (
         <PartMesh key={p.id} part={p} placement={placements.get(p.id)!} selected={p.id === selectedId}
-          onSelect={onSelect} spi={stitchesPerInch} rpi={rowsPerInch} register={register} fiber={fiber} quality={quality} />
+          onSelect={onSelect} register={register} quality={quality}
+          fiber={p.yarn?.fiber ?? fiber}
+          spi={p.yarn ? estimateGauge({ ...p.yarn, wpi: null }).stitchesPerInch : stitchesPerInch}
+          rpi={p.yarn ? estimateGauge({ ...p.yarn, wpi: null }).rowsPerInch : rowsPerInch} />
       ))}
 
       {/* drei turns the orbit controls (makeDefault) off while this gizmo is being dragged */}

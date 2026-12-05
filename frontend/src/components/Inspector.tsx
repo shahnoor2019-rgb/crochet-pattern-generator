@@ -1,9 +1,18 @@
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowUpToLine, BookOpen, Copy, FlipHorizontal2, PanelRightClose, PenLine, RotateCcw, Trash2, X } from 'lucide-react'
+import {
+  AlertTriangle, ArrowUpToLine, BookOpen, Copy, Eye, FlipHorizontal2, Maximize2, PanelRightClose, PenLine,
+  RotateCcw, Trash2, X,
+} from 'lucide-react'
 import { KINDS } from '../library'
+import { EMBROIDERY_SWAP, inches, smallest } from '../sizeLimits'
+import type { PartLimits } from '../sizeLimits'
 import { aspectLock } from '../types'
+import type { BuilderPart } from '../types'
 import type { Project } from '../useProject'
-import { describeGauge, designSize, hookLabel, yarnLabel } from '../yarn'
+import { describeGauge, designSize, hookLabel, partYarnLabel, yarnLabel } from '../yarn'
+import { WEIGHTS } from '../yarnData'
+import type { WeightId } from '../yarnData'
 import { IconButton } from './IconButton'
 import { shortcut } from './keys'
 import { YarnIcon } from './YarnIcon'
@@ -35,6 +44,83 @@ function NumberField({ label, value, onChange, step = 0.25, min, suffix, hint }:
   )
 }
 
+const two = (v: number) => String(Math.round(v * 100) / 100)
+
+// A size typed in inches. While typing nothing jumps around; on Enter or leaving the field it's
+// snapped to the nearest size the pattern can make. The spinner arrows step one round or row at a time.
+function SizeField({ label, value, onCommit, limits, axis }: {
+  label: string; value: number; onCommit: (v: number) => void; limits: PartLimits | null; axis: 'width' | 'height'
+}) {
+  const [draft, setDraft] = useState(two(value))
+  useEffect(() => setDraft(two(value)), [value])
+  const step = limits ? (axis === 'width' && !limits.eitherSide ? limits.widthStep : limits.heightStep) : 0.25
+  const min = limits ? (axis === 'width' ? limits.minWidth : limits.minHeight) || undefined : 0.25
+  const commit = (text: string) => {
+    const v = Number(text)
+    if (text !== '' && !Number.isNaN(v) && v > 0) onCommit(v)
+    else setDraft(two(value))
+  }
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <span className="field-input">
+        <input type="number" className="tabular" value={draft} step={step} min={min}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            // the spinner arrows land on whole steps: apply those straight away
+            const v = Number(e.target.value)
+            if (limits && v > 0 && Math.abs(v / step - Math.round(v / step)) < 0.02) onCommit(v)
+          }}
+          onBlur={(e) => commit(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') commit((e.target as HTMLInputElement).value) }} />
+        <span className="suffix" aria-hidden="true">in</span>
+      </span>
+    </label>
+  )
+}
+
+// "Drawn 2.7 in → crochets to about 2.9 in (19 rounds)"
+function FinishedSize({ part, project }: { part: BuilderPart; project: Project }) {
+  const check = project.checks.get(part.id)
+  const l = project.limitsFor(part)
+  if (!check || !l) return null
+  const both = l.height === 'ROWS' || l.eitherSide
+  const size = (w: number, h: number) => (both ? `${two(w)} × ${two(h)} in` : inches(w).replace('.0 in', ' in'))
+  const same = Math.abs(check.finishedWidth - part.width) < 0.02 && (!both || Math.abs(check.finishedHeight - part.height) < 0.02)
+  const rounds = `${check.rounds} ${check.rounds === 1 ? 'round' : 'rounds'}, about ${Math.max(1, Math.round(check.yards))} yd`
+  return (
+    <p className="size-finished small tabular">
+      {same ? <>Crochets to about {size(check.finishedWidth, check.finishedHeight)} ({rounds})</>
+        : <>Drawn {size(part.width, part.height)} → crochets to about {size(check.finishedWidth, check.finishedHeight)} ({rounds})</>}
+    </p>
+  )
+}
+
+// Too small for its yarn: why, and three ways out
+function TooSmall({ part, project }: { part: BuilderPart; project: Project }) {
+  const l = project.limitsFor(part)
+  if (!l || !project.tooSmallIds.has(part.id)) return null
+  const swap = EMBROIDERY_SWAP[part.kind]
+  return (
+    <div className="size-alert" role="alert">
+      <p><AlertTriangle size={16} aria-hidden="true" /> {project.smallMessage(part)}</p>
+      <div className="size-fixes">
+        <button type="button" className="btn btn-soft" onClick={() => project.enlargeToMinimum([part.id])}>
+          <Maximize2 size={16} aria-hidden="true" /><span>Enlarge to {smallest(l)}</span>
+        </button>
+        {swap && (
+          <button type="button" className="btn btn-soft" onClick={() => project.swapForEmbroidery(part.id)}>
+            <Eye size={16} aria-hidden="true" /><span>{swap === 'safetyEye' ? 'Use a safety eye instead' : 'Embroider it instead'}</span>
+          </button>
+        )}
+        <button type="button" className="btn btn-soft" onClick={() => void project.thinnerYarnFor(part.id)}>
+          <YarnIcon size={16} aria-hidden="true" /><span>Use a thinner yarn for this part</span>
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details className="section" open>
@@ -53,6 +139,12 @@ export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern }:
     </header>
   )
 
+  // big parts, from the backend's check: "needs about 140 rounds and 400 yd"
+  const bigParts = project.parts.flatMap((part) => {
+    const warning = project.checks.get(part.id)?.warnings.find((w) => w.startsWith('This part needs'))
+    return warning ? [{ part, warning }] : []
+  })
+
   if (!p) {
     const size = designSize(project.parts)
     return (
@@ -67,6 +159,38 @@ export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern }:
               <p className="muted small">Your design: about {Math.round(size.height * 2) / 2}" tall × {Math.round(size.width * 2) / 2}" wide</p>
             )}
           </Section>
+
+          {(project.tooSmall.length > 0 || bigParts.length > 0) && (
+            <Section title="Needs attention">
+              {project.tooSmall.length > 0 && (
+                <>
+                  <p className="small">Too small to crochet in {project.yarnName}:</p>
+                  <ul className="attention-list">
+                    {project.tooSmall.map((p) => {
+                      const l = project.limitsFor(p)
+                      return (
+                        <li key={p.id}>
+                          <button type="button" onClick={() => project.setSelectedId(p.id)}>
+                            <span className="dot" style={{ background: p.color }} />
+                            <span className="grow">{p.name}</span>
+                            {l && <span className="muted small">min {smallest(l)}</span>}
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  <button type="button" className="btn btn-soft btn-block"
+                    onClick={() => project.enlargeToMinimum(project.tooSmall.map((p) => p.id))}>
+                    <Maximize2 size={16} aria-hidden="true" /><span>Enlarge all to their minimum</span>
+                  </button>
+                  <p className="muted small">Or pick a part to embroider it or give it a thinner yarn.</p>
+                </>
+              )}
+              {bigParts.map(({ part, warning }) => (
+                <p key={part.id} className="note-warn small"><strong>{part.name}:</strong> {warning}</p>
+              ))}
+            </Section>
+          )}
 
           <Section title="Yarn & gauge">
             <div className="yarn-summary">
@@ -108,6 +232,7 @@ export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern }:
   }
 
   const lock = aspectLock(p.type)
+  const limits = project.limitsFor(p)
   const set = project.updateSelected
   return (
     <>
@@ -124,13 +249,42 @@ export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern }:
 
         <Section title="Size">
           <div className="field-row">
-            <NumberField label={lock !== null ? 'Diameter' : 'Width'} suffix="in" min={0.25} value={p.width}
-              onChange={(v) => project.setSize('width', v)} />
+            <SizeField label={lock !== null ? 'Diameter' : 'Width'} value={p.width} limits={limits} axis="width"
+              onCommit={(v) => project.setSize('width', v)} />
             {lock === null && (
-              <NumberField label="Height" suffix="in" min={0.25} value={p.height} onChange={(v) => project.setSize('height', v)} />
+              <SizeField label="Height" value={p.height} limits={limits} axis="height"
+                onCommit={(v) => project.setSize('height', v)} />
             )}
           </div>
+          <FinishedSize part={p} project={project} />
+          <TooSmall part={p} project={project} />
+          {project.checks.get(p.id)?.warnings.filter((w) => w.startsWith('This part needs')).map((w) => (
+            <p key={w} className="note-warn small">{w}</p>
+          ))}
+          {!limits && KINDS[p.kind] && ['safetyEye', 'sleepyEye', 'stitchedNose'].includes(p.kind) && (
+            <p className="muted small">Not crocheted, so any size works.</p>
+          )}
         </Section>
+
+        {limits && (
+          <Section title="Yarn">
+            <label className="field">
+              <span>Made in</span>
+              <select value={p.yarn?.weight ?? ''} onChange={(e) => project.setPartYarn(p.id,
+                e.target.value ? project.yarnOfWeight(e.target.value as WeightId) : undefined)}>
+                <option value="">The project yarn ({project.yarnName})</option>
+                {WEIGHTS.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.short})</option>)}
+              </select>
+            </label>
+            {p.yarn ? (
+              <p className="muted small">
+                {partYarnLabel(p.yarn)} on a {hookLabel(p.yarn.hookMm)} hook. It gets its own line in the materials list.
+              </p>
+            ) : (
+              <p className="muted small">Small details are often made in a thinner yarn than the body.</p>
+            )}
+          </Section>
+        )}
 
         <Section title="Position & depth">
           <div className="field-row">
