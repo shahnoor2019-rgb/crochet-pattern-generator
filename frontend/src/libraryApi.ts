@@ -39,7 +39,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       headers: { 'Content-Type': 'application/json', 'X-Owner-Id': ownerId(), ...init.headers },
     })
   } catch {
-    throw new LibraryError("Couldn't reach the server. Is the backend running?", 0)
+    throw new LibraryError("Couldn't reach the server. If you're online, it may be waking up (about 30 seconds), so try again in a moment.", 0)
   }
   if (response.status === 204) return undefined as T
   const body = await response.json().catch(() => ({}))

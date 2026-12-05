@@ -14,6 +14,8 @@ Crochet Pattern Builder: users design an amigurumi from parts on a 2D canvas (wi
 - `backend/.../api/`: controllers and request/response records. `ShapeFactory` maps request parts to engine shapes.
 - `backend/.../library/`: saved designs and shapes. Ownership goes through `OwnerResolver` (currently `AnonymousOwnerResolver`, via the `X-Owner-Id` header).
 - `frontend/src/`: `Builder.tsx` (workspace), `Preview3D.tsx`, `assembly.ts` (overlaps and sewing steps), `yarn.ts`/`yarnData.ts` (yarn helper, gauge, materials), `designFile.ts` (save format and schema upgrades), `components/` (UI pieces), `*.test.ts` (Vitest).
+- Config comes from environment variables with local defaults: `DATABASE_URL`/`DATABASE_USERNAME`/`DATABASE_PASSWORD`, `CORS_ALLOWED_ORIGINS` (read by `CorsConfig`, the only CORS setup: don't add `@CrossOrigin`) and `PORT` on the backend; `VITE_API_URL` (build time, read in `frontend/src/config.ts`) on the frontend. `DEPLOY.md` covers Neon + Render (`backend/Dockerfile`) + Vercel.
+- The frontend is a PWA (`vite-plugin-pwa` in `vite.config.ts`; icons in `frontend/public/`). Crochet mode works offline because the pattern and progress live in localStorage, so keep it free of network calls.
 - `frontend/src/limits.fixture.json` is shared by `LimitsFixtureTest` (Java) and `limits.test.ts`, so both sides compute the same limits. After changing `SizeRules`, regenerate it with `./mvnw test -Dtest=LimitsFixtureTest -Dlimits.update=true`.
 
 ## Run

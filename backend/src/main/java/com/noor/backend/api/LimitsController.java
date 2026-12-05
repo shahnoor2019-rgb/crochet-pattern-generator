@@ -12,7 +12,6 @@ import org.springframework.web.bind.annotation.*;
 // The size rules, so the frontend snaps and checks sizes with the same numbers the generator uses
 @RestController
 @RequestMapping("/api/limits")
-@CrossOrigin(origins = "http://localhost:5173")
 @Validated
 public class LimitsController {
 

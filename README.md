@@ -105,7 +105,7 @@ The pattern engine is stateless: it takes parts and a gauge, and returns rounds.
 
 ```
 .
-├── backend/                      Spring Boot API
+├── backend/                      Spring Boot API (Dockerfile for production)
 │   └── src/
 │       ├── main/java/com/noor/backend/
 │       │   ├── engine/           Stitch math: one class per shape, Stitches, SizeRules, Gauge
@@ -123,6 +123,7 @@ The pattern engine is stateless: it takes parts and a gauge, and returns rounds.
 │       └── *.test.ts             Vitest unit tests
 ├── docs/screenshots/             README images
 ├── docker-compose.yml            Local PostgreSQL
+├── DEPLOY.md                     Step-by-step deployment (Neon, Render, Vercel)
 └── .github/workflows/ci.yml      CI
 ```
 
@@ -153,6 +154,21 @@ cd frontend && npx tsc -b && npm test && npx vite build
 
 CI runs the same commands on every push and pull request.
 
+## Deploying
+
+[DEPLOY.md](DEPLOY.md) walks through putting the app online step by step: the database on Neon, the backend on Render (from `backend/Dockerfile`) and the frontend on Vercel.
+
+All configuration comes from environment variables. Their defaults match local development, so nothing needs setting to run locally:
+
+| Variable | Used by | Default |
+|---|---|---|
+| `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | backend | the `docker-compose.yml` database |
+| `CORS_ALLOWED_ORIGINS` (comma-separated) | backend | `http://localhost:5173` |
+| `PORT` | backend | `8080` |
+| `VITE_API_URL` (read at build time) | frontend | `http://localhost:8080` |
+
+The frontend is a PWA: it can be installed with "Add to Home Screen", and once a pattern is open, Crochet mode works offline.
+
 ## The library API
 
 All under `/api/library`, with the owner in an `X-Owner-Id` header:
@@ -170,7 +186,7 @@ Saved data has a `schemaVersion`. When the format changes, bump `DESIGN_SCHEMA` 
 ## Known limitations
 
 - **No user accounts.** Saved items belong to an anonymous owner id that the browser generates and sends in a header. Your library is tied to one browser, and the id works like a bearer secret, so this is fine for local use but not for a public server. Accounts can be added without changing the library code: implement `OwnerResolver` (for example with Spring Security) in place of `AnonymousOwnerResolver`.
-- **Local-only configuration.** The API URL (`frontend/src/config.ts`) and the CORS origin (`@CrossOrigin` on the controllers) are hard-coded to localhost, and need environment-based config before deploying.
+- **Offline is Crochet mode only.** The installed app opens offline and Crochet mode works from the saved pattern, but making patterns and the library need the backend.
 - **Single crochet in the round only.** Parts are worked in sc. There are no colorwork charts, and no other stitch types (hdc, dc, bobbles).
 - **Estimates.** Gauge from the yarn helper and yardage are estimates. A swatch gives exact numbers.
 - **Schema by Hibernate.** Tables are created with `ddl-auto=update` instead of versioned migrations.
@@ -178,7 +194,7 @@ Saved data has a `schemaVersion`. When the format changes, bump `DESIGN_SCHEMA` 
 ## Future plans
 
 - User accounts (Spring Security + OAuth) and sharing designs by link
-- Deploy with environment-based config, and Flyway migrations
+- Flyway migrations instead of `ddl-auto=update`
 - Color changes within a part, and more stitch types
 - PDF export of the pattern
 - Code-splitting the 3D bundle for a faster first load

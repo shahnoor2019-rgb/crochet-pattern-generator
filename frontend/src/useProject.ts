@@ -464,7 +464,7 @@ export function useProject() {
       setPatternFor(fingerprint(parts, gauge))
       return true
     } catch {
-      setError('Could not reach the pattern server. Is the backend running?')
+      setError("Couldn't reach the pattern server. If you're online, it may be waking up (about 30 seconds), so try again in a moment.")
       return false
     } finally {
       setLoading(false)
