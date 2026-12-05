@@ -1,7 +1,11 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Box, Columns2, Info, LayoutTemplate, Magnet, Maximize, Minus, Move3d, Plus, Rotate3d, Shapes, SlidersHorizontal, Square } from 'lucide-react'
+import {
+  AlertTriangle, Box, Columns2, Info, LayoutTemplate, Magnet, Maximize, Minus, Move3d, Plus, Rotate3d, Shapes,
+  SlidersHorizontal, Square,
+} from 'lucide-react'
 import { Builder } from '../Builder'
+import { boundsOf, listNames } from '../scaleDesign'
 import type { GizmoMode, TextureQuality } from '../Preview3D'
 import type { Project } from '../useProject'
 import { IconButton } from './IconButton'
@@ -14,6 +18,9 @@ export type View = '2d' | '3d' | 'split'
 
 export const ZOOM_MIN = 0.5
 export const ZOOM_MAX = 3
+
+// How much of the stage the design fills after "Fit to screen"
+const FIT_FILL = 0.85
 
 interface Props {
   project: Project
@@ -45,6 +52,49 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
   const step = (by: number) => onZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((zoom + by) * 4) / 4)))
   const empty = project.parts.length === 0
 
+  // ---------- Keeping the design in view ----------
+  const stageRef = useRef<HTMLDivElement>(null)
+  // the latest parts, read when centering; centering doesn't re-run on every drag
+  const partsRef = useRef(project.parts)
+  useLayoutEffect(() => { partsRef.current = project.parts }, [project.parts])
+  const size = project.canvasSize
+
+  // The zoom at which the whole design fills most of the 2D stage
+  function fitZoom(): number {
+    const stage = stageRef.current
+    const b = boundsOf(partsRef.current)
+    const paper = stage?.querySelector('svg.canvas')
+    if (!stage || !b || !paper) return 1
+    // the paper is a square sized to the stage's shorter side × zoom; at zoom 1 it measures this
+    const paperAt1 = paper.getBoundingClientRect().width / zoom
+    const across = (Math.max(b.width, 0.25) / size) * paperAt1
+    const down = (Math.max(b.height, 0.25) / size) * paperAt1
+    const z = FIT_FILL * Math.min(stage.clientWidth / across, stage.clientHeight / down)
+    return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.floor(z * 20) / 20))
+  }
+
+  // Scroll so the design's center is in the middle of the stage. Runs when the zoom, the canvas
+  // size or the view changes, and after a fit; not while you drag parts around.
+  useLayoutEffect(() => {
+    const stage = stageRef.current
+    const paper = stage?.querySelector('svg.canvas')
+    const b = boundsOf(partsRef.current)
+    if (!stage || !paper) return
+    const cx = b ? b.cx : size / 2
+    const cy = b ? b.cy : size / 2
+    const box = paper.getBoundingClientRect()
+    const frame = stage.getBoundingClientRect()
+    const x = stage.scrollLeft + box.left - frame.left + (cx / size) * box.width
+    const y = stage.scrollTop + box.top - frame.top + (cy / size) * box.height
+    stage.scrollLeft = x - stage.clientWidth / 2
+    stage.scrollTop = y - stage.clientHeight / 2
+  }, [zoom, size, show2d, project.fitRequest])
+
+  // A template was loaded, the design rescaled or a saved design opened: fit it to the screen
+  useEffect(() => {
+    if (project.fitRequest > 0) onZoom(fitZoom())
+  }, [project.fitRequest])
+
   // Messages like "Too small for super bulky chenille…" fade out after a few seconds
   const [notice, setNotice] = useState(project.notice)
   useEffect(() => {
@@ -72,7 +122,7 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
             {Math.round(zoom * 100)}%
           </button>
           <IconButton icon={Plus} label="Zoom in" shortcut="+" onClick={() => step(0.25)} disabled={zoom >= ZOOM_MAX} />
-          <IconButton icon={Maximize} label="Fit to screen" shortcut="0" onClick={() => onZoom(1)} />
+          <IconButton icon={Maximize} label="Fit to screen" shortcut="0" onClick={project.requestFit} />
         </div>
 
         {show3d && (
@@ -99,7 +149,7 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
 
       <div className={`stages stages-${view}`}>
         {show2d && (
-          <div className="stage stage-2d" style={{ '--zoom': zoom } as CSSProperties}>
+          <div className="stage stage-2d" ref={stageRef} style={{ '--zoom': zoom } as CSSProperties}>
             <div className="paper-wrap">
               <Builder parts={project.parts} onChange={project.setPartsByGesture} onGesture={project.onGesture}
                 selectedId={project.selectedId} onSelect={project.setSelectedId} size={project.canvasSize}
@@ -116,6 +166,16 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
                 onGesture={project.onGesture} fiber={project.yarn.fiber} quality={quality} zoom={zoom} />
             </Suspense>
             {view === 'split' && <span className="stage-label">3D · drag to spin</span>}
+          </div>
+        )}
+
+        {project.offCanvas.length > 0 && !notice && (
+          <div className="canvas-notice canvas-alert" role="alert">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <span>
+              {listNames(project.offCanvas.map((p) => p.name))} {project.offCanvas.length === 1 ? 'is' : 'are'} off the canvas.
+            </span>
+            <button type="button" className="link" onClick={project.bringBack}>Bring back</button>
           </div>
         )}
 

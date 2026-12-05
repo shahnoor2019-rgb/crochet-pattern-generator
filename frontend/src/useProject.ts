@@ -7,12 +7,15 @@ import type { Preset } from './library'
 import { abbreviationsFor, materialsFor } from './materials'
 import { mirrorPart } from './mirror'
 import type { CustomShapeDraft } from './ProfileEditor'
+import {
+  boundsOf, broughtBack, canvasFor, centeredOn, listNames, partsOffCanvas, scaleBy, scaleToHeight, sizedFor, smallestCanvas,
+} from './scaleDesign'
+import type { ScalePlan } from './scaleDesign'
 import { placeParts } from './surface'
 import { partsOf } from './templates'
 import type { Template } from './templates'
 import {
-  EMBROIDERY_SWAP, enlargedToMinimum, isTooSmall, limitsOf, resize, scaleToFit, scaled, swappedForEmbroidery,
-  tooSmallMessage,
+  EMBROIDERY_SWAP, enlargedToMinimum, isTooSmall, limitsOf, resize, swappedForEmbroidery, tooSmallMessage,
 } from './sizeLimits'
 import type { PartLimits } from './sizeLimits'
 import { withDefaults } from './types'
@@ -23,8 +26,8 @@ import { useSavedDesign } from './useSavedDesign'
 import { useSizeCheck } from './useSizeCheck'
 import { useStoredState } from './useStoredState'
 import {
-  DEFAULT_YARN, describeGauge, designSize, estimateGauge, hookLabel, partGauge, partYarnLabel, suggestHook,
-  yarnLabel,
+  DEFAULT_YARN, describeGauge, designSize, estimateGauge, hookLabel, partGauge, partYarnLabel, sizeFactor,
+  suggestHook, yarnLabel,
 } from './yarn'
 import type { Gauge, YarnChoice } from './yarn'
 import { WEIGHTS } from './yarnData'
@@ -119,6 +122,7 @@ export function useProject() {
     setSelectedId(null)
     setEditing(null)
     setError('')
+    requestFit()
   }
 
   // ---------- Selection ----------
@@ -151,6 +155,10 @@ export function useProject() {
   // A short message shown over the canvas for a few seconds
   const [notice, setNotice] = useState<{ text: string; id: number } | null>(null)
   const notify = (text: string) => setNotice({ text, id: Date.now() })
+
+  // Ask the 2D canvas to fit the design to the screen (after a template, a rescale or opening a design)
+  const [fitRequest, setFitRequest] = useState(0)
+  const requestFit = () => setFitRequest((n) => n + 1)
 
   const saved = useSavedDesign({ title: projectName, setTitle: setProjectName, state, loadState, notify })
 
@@ -327,8 +335,9 @@ export function useProject() {
   }
 
   // Load a template (or a blank canvas) in place of the current design. Undo brings it back.
-  // Your yarn and gauge stay as they are: the template's parts are its finished size in inches.
-  // If some parts would be too small to crochet in your yarn, the whole template grows until they aren't.
+  // Your yarn and gauge stay as they are, and the template is sized for them: its parts are drawn
+  // for worsted acrylic, so in a thicker yarn it comes out bigger (same stitch counts). If some parts
+  // would still be too small to crochet in your yarn, the whole template grows until they aren't.
   function startFrom(template: Template | null) {
     if (parts.length > 0 && !window.confirm('Replace your current design?')) return false
     clearPattern()
@@ -339,17 +348,88 @@ export function useProject() {
     }
     const table = limits.get(gauge)
     const base = partsOf(template)
-    const factor = scaleToFit(base, (p) => limitsOf(table, p))
-    setParts(scaled(base, factor))
-    setProjectSize(Math.ceil(template.projectSize * factor))
-    if (factor > 1) {
-      const tall = Math.round(designSize(base).height * factor * 2) / 2
-      const because = base.filter((p) => isTooSmall(limitsOf(table, p), p.width, p.height)).map((p) => p.name)
-      const names = because.length <= 2 ? because.join(' and ') : `${because.slice(0, -1).join(', ')} and ${because.at(-1)}`
-      notify(`Scaled ${template.name} up ${factor}× (about ${tall} in tall) so ${names} can be crocheted in ${yarnName}. `
+    const sized = sizedFor(base, sizeFactor(template.gauge, gauge), (p) => limitsOf(table, p))
+    setParts(sized.parts)
+    setProjectSize(sized.canvasSize)
+    requestFit()
+    const tall = `about ${Math.round(sized.height * 2) / 2} in tall`
+    if (sized.grownBy > 1) {
+      notify(`Made ${template.name} bigger (${tall}) so ${listNames(sized.tooSmall)} can be crocheted in ${yarnName}. `
         + 'For a smaller toy, pick a thinner yarn in Yarn & hook before choosing the template.')
+    } else if (Math.abs(sized.height - designSize(base).height) > 0.5) {
+      notify(`Sized ${template.name} for ${yarnName}: ${tall}.`)
     }
     return true
+  }
+
+  // ---------- Project size: the finished height of the design ----------
+  const designHeight = boundsOf(parts)?.height ?? 0
+
+  function applyPlan(plan: ScalePlan, verb: string) {
+    setParts(plan.parts)
+    setProjectSize(plan.canvasSize)
+    requestFit()
+    const tall = `${Math.round(plan.height * 10) / 10} in`
+    if (plan.limited) {
+      notify(`Stopped at ${tall} tall: that's as small as ${listNames(plan.limitedBy)} can be crocheted in ${yarnName}. `
+        + 'For a smaller toy, pick a thinner yarn in Yarn & hook.')
+    } else {
+      notify(`${verb} your design to about ${tall} tall.`)
+    }
+  }
+
+  // Typed in "Project size": every part grows or shrinks together, down to the smallest the yarn allows
+  function scaleDesignTo(height: number) {
+    const plan = scaleToHeight(latest.current, height, limitsFor)
+    if (!plan || (Math.abs(plan.factor - 1) < 0.001 && !plan.limited)) return
+    applyPlan(plan, 'Scaled')
+  }
+
+  // "Resize canvas only": the drawing area changes and the design stays the same size, centered.
+  // It can't shrink past the design, so no part ends up off the canvas.
+  function resizeCanvas(size: number) {
+    const smallest = smallestCanvas(latest.current)
+    const next = Math.max(size, latest.current.length > 0 ? smallest : 2)
+    if (next > size) notify(`The canvas can't be smaller than your design: ${next} in.`)
+    setProjectSize(next)
+    const centered = centeredOn(latest.current, next)
+    if (centered !== latest.current) setParts(centered) // only an undo step if something moved
+  }
+
+  // The yarn changed: scale the design so the stitch counts stay the same, which is the size it
+  // would normally be in the new yarn (a template's usual size, for example). Never below what
+  // the new yarn can make.
+  async function rescaleForGauge(from: Gauge, to: Gauge) {
+    const table = await limits.load(to)
+    const plan = scaleBy(latest.current, sizeFactor(from, to),
+      (p) => (p.yarn ? limitsOf(limits.get(partGauge(p, to)), p) : limitsOf(table, p)))
+    if (plan) applyPlan(plan, 'Rescaled')
+  }
+
+  // ---------- Parts that ended up off the canvas ----------
+  const offCanvas = partsOffCanvas(parts, canvasSize)
+
+  // The canvas size isn't part of the undo history, so undoing a rescale could leave the restored
+  // design bigger than the canvas. After an undo or redo, the canvas grows back to fit it.
+  const afterUndo = useRef(false)
+  useEffect(() => {
+    if (!afterUndo.current) return
+    afterUndo.current = false
+    if (smallestCanvas(parts) > canvasSize || partsOffCanvas(parts, canvasSize).length > 0) {
+      setProjectSize(Math.max(canvasSize, canvasFor(parts)))
+    }
+  }, [parts, canvasSize, setProjectSize])
+  const undoable = {
+    ...history,
+    undo: () => { afterUndo.current = true; history.undo() },
+    redo: () => { afterUndo.current = true; history.redo() },
+  }
+
+  function bringBack() {
+    const next = broughtBack(latest.current, canvasSize)
+    setParts(next.parts)
+    setProjectSize(next.canvasSize)
+    requestFit()
   }
 
   // ---------- The pattern ----------
@@ -410,8 +490,9 @@ export function useProject() {
 
   return {
     projectName, setProjectName, projectSize, setProjectSize, canvasSize,
+    designHeight, scaleDesignTo, resizeCanvas, rescaleForGauge, offCanvas, bringBack, fitRequest, requestFit,
     yarn, setYarn, gauge, ownGauge, setOwnGauge,
-    parts, setParts, setPartsByGesture, editPart, onGesture, history,
+    parts, setParts, setPartsByGesture, editPart, onGesture, history: undoable,
     selectedId, setSelectedId, selected, selectedHost,
     addPart, updateSelected, setSize, deleteSelected, duplicateSelected, mirrorSelected, bringToFront,
     limitsFor, tooSmall, tooSmallIds, smallMessage, checks, yarnName, yarnOf, onTooSmall, notice, notify,

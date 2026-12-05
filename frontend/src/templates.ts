@@ -13,12 +13,15 @@ export interface Template {
   description: string
   premium: boolean // reserved for Pro templates later; every template is free for now
   projectSize: number // canvas size, inches
-  gauge: { stitchesPerInch: number; rowsPerInch: number }
+  gauge: { stitchesPerInch: number; rowsPerInch: number } // the yarn its parts are sized for (see GAUGE)
   parts: BuilderPart[]
 }
 
 const SIZE = 8
-const GAUGE = { stitchesPerInch: 4, rowsPerInch: 4 }
+// The parts are sized for worsted acrylic on the suggested hook (the default yarn), where a
+// template comes out about 6-7 in tall. In other yarns it's scaled to match: same stitch counts,
+// bigger or smaller stitches. templates.test.ts checks this matches the yarn helper's estimate.
+const GAUGE = { stitchesPerInch: 5.25, rowsPerInch: 5.75 }
 
 type Part = Omit<BuilderPart, 'id'>
 type Extra = Partial<Pick<BuilderPart, 'rotation' | 'depth' | 'tiltX' | 'tiltY'>>

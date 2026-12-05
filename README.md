@@ -25,6 +25,7 @@
 - **Custom profile shapes.** Draw a side profile and it's spun into a 3D part. The engine converts the curve into rounds and smooths out slopes too steep to crochet.
 - **Yarn and hook helper.** Pick a yarn weight (Craft Yarn Council standard) and fiber, and it suggests an amigurumi hook size and estimates gauge from it. You can also enter a measured gauge.
 - **Materials list.** Yardage per color (estimated from each part's surface area), hook, safety eyes, stuffing and notions, plus a print view.
+- **Project size.** Set the finished height and the whole design scales together (positions, sizes, depth), never below what your yarn can make. Templates load at a typical size for your yarn, and changing the yarn offers to rescale.
 - **Size limits.** Parts snap to sizes that can actually be crocheted at your gauge (stitch counts in steps of 6 for parts worked in the round, a minimum number of rows). The backend and frontend share one set of rules.
 - **Saved library.** Save designs and custom shapes to PostgreSQL, then search, filter, sort, rename, duplicate, and export or import them as `.crochet.json` files. The browser also autosaves and recovers unsaved work.
 - **Row counter.** Crochet mode walks you through the pattern round by round and remembers your place.

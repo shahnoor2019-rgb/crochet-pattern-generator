@@ -129,7 +129,7 @@ export default function App() {
       else if (key === 'e') setGizmo('rotate')
       else if (e.key === '+' || e.key === '=') setZoom((z) => Math.min(ZOOM_MAX, z + 0.25))
       else if (e.key === '-' || e.key === '_') setZoom((z) => Math.max(ZOOM_MIN, z - 0.25))
-      else if (e.key === '0') setZoom(1)
+      else if (e.key === '0') project.requestFit()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -221,7 +221,8 @@ export default function App() {
           <YarnHelper yarn={project.yarn} onYarn={project.setYarn} ownGauge={project.ownGauge}
             onOwnGauge={project.setOwnGauge} gauge={project.gauge} parts={project.parts}
             patternGauge={project.results.length > 0 ? project.patternGauge : null}
-            onKeepSize={() => void project.generate()} busy={project.loading} />
+            onKeepSize={() => void project.generate()} busy={project.loading}
+            onRescale={(from, to) => void project.rescaleForGauge(from, to)} />
         </Dialog>
       )}
       {project.editing && (
