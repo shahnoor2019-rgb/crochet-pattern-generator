@@ -21,14 +21,19 @@ interface Props {
   rowsPerInch: number
   onSave: (draft: CustomShapeDraft) => void
   onCancel: () => void
+  saveLabel?: string // the main button; by default "Add to canvas" or "Update part"
+  heading?: string
+  onSaveToLibrary?: (draft: CustomShapeDraft) => Promise<boolean> // "Save to My shapes"
 }
 
 const NEW_SHAPE: CustomShapeDraft = { name: 'Custom shape', width: 2, height: 2.5, color: '#b7a3d9', profile: DEFAULT_PROFILE }
 const MIN_POINTS = 3
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 
-export function ProfileEditor({ initial, stitchesPerInch, rowsPerInch, onSave, onCancel }: Props) {
+export function ProfileEditor({ initial, stitchesPerInch, rowsPerInch, onSave, onCancel, saveLabel, heading,
+  onSaveToLibrary }: Props) {
   const [draft, setDraft] = useState<CustomShapeDraft>(initial ?? NEW_SHAPE)
+  const [storing, setStoring] = useState<'idle' | 'busy' | 'done'>('idle')
   const { profile, width: w, height: h } = draft
   const svgRef = useRef<SVGSVGElement>(null)
   const dragging = useRef<number | null>(null)
@@ -135,7 +140,7 @@ export function ProfileEditor({ initial, stitchesPerInch, rowsPerInch, onSave, o
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onCancel() }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="profile-editor-title">
-        <h2 id="profile-editor-title">{initial ? 'Edit custom shape' : 'Draw a custom shape'}</h2>
+        <h2 id="profile-editor-title">{heading ?? (initial ? 'Edit custom shape' : 'Draw a custom shape')}</h2>
         <p className="muted tip">
           Parts crocheted in the round are always round when you look down on them, because every
           round is a circle. So you only draw the side outline: the right half, from the top of the
@@ -241,7 +246,13 @@ export function ProfileEditor({ initial, stitchesPerInch, rowsPerInch, onSave, o
 
         <div className="actions">
           <button className="secondary" onClick={onCancel}>Cancel</button>
-          <button onClick={() => onSave(draft)}>{initial ? 'Update part' : 'Add to canvas'}</button>
+          {onSaveToLibrary && (
+            <button className="secondary" disabled={storing === 'busy'} title="Keep this shape to reuse in any design"
+              onClick={async () => { setStoring('busy'); setStoring((await onSaveToLibrary(draft)) ? 'done' : 'idle') }}>
+              {storing === 'busy' ? 'Saving…' : storing === 'done' ? 'Saved to My shapes ✓' : 'Save to My shapes'}
+            </button>
+          )}
+          <button onClick={() => onSave(draft)}>{saveLabel ?? (initial ? 'Update part' : 'Add to canvas')}</button>
         </div>
       </div>
     </div>

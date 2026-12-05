@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { assemblyNotes, eyePlacementNotes } from './assembly'
 import { API_BASE } from './config'
 import { profileInInches } from './customShape'
+import type { ProjectState } from './designFile'
 import type { Preset } from './library'
 import { abbreviationsFor, materialsFor } from './materials'
 import { mirrorPart } from './mirror'
@@ -18,6 +19,7 @@ import { withDefaults } from './types'
 import type { BuilderPart, PartPattern, PartYarn } from './types'
 import { useHistory } from './useHistory'
 import { useLimits } from './useLimits'
+import { useSavedDesign } from './useSavedDesign'
 import { useSizeCheck } from './useSizeCheck'
 import { useStoredState } from './useStoredState'
 import {
@@ -29,7 +31,8 @@ import { WEIGHTS } from './yarnData'
 import type { FiberId } from './yarnData'
 
 // Everything about the project you're working on: the design, its undo history, the yarn, the
-// generated pattern and your progress. All of it is saved in the browser as you go.
+// generated pattern and your progress. All of it is autosaved in the browser as you go, and can be
+// saved to My patterns (useSavedDesign).
 
 // A simple bear to start with, made from library parts
 const STARTER: BuilderPart[] = [
@@ -96,6 +99,28 @@ export function useProject() {
   const editPart = (id: number, changes: Partial<BuilderPart>) =>
     setPartsByGesture(parts.map((p) => (p.id === id ? { ...p, ...changes } : p)))
 
+  // ---------- Saving to My patterns ----------
+  const state: ProjectState = useMemo(() => ({
+    projectSize, yarn, ownGauge: { stitchesPerInch, rowsPerInch }, parts, results, notes, progress, patternGauge, patternFor,
+  }), [projectSize, yarn, stitchesPerInch, rowsPerInch, parts, results, notes, progress, patternGauge, patternFor])
+
+  // Put a saved project in place of this one (opening a saved design). Undo starts afresh.
+  function loadState(next: ProjectState) {
+    setProjectSize(next.projectSize)
+    setYarn(next.yarn)
+    setOwnGauge(next.ownGauge)
+    setStoredParts(next.parts)
+    history.reset()
+    setResults(next.results)
+    setNotes(next.notes)
+    setProgress(next.progress)
+    setPatternGauge(next.patternGauge)
+    setPatternFor(next.patternFor)
+    setSelectedId(null)
+    setEditing(null)
+    setError('')
+  }
+
   // ---------- Selection ----------
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const canvasSize = Math.max(2, projectSize)
@@ -126,6 +151,8 @@ export function useProject() {
   // A short message shown over the canvas for a few seconds
   const [notice, setNotice] = useState<{ text: string; id: number } | null>(null)
   const notify = (text: string) => setNotice({ text, id: Date.now() })
+
+  const saved = useSavedDesign({ title: projectName, setTitle: setProjectName, state, loadState, notify })
 
   // ---------- Editing parts ----------
   function addPart(preset: Preset) {
@@ -259,15 +286,21 @@ export function useProject() {
         color: editingPart.color, profile: editingPart.profile }
     : null
 
+  // A drawn shape (new, or from My shapes) added to the middle of the canvas
+  function addCustomShape(draft: CustomShapeDraft) {
+    const { name, width, height, color, profile } = draft
+    const part: BuilderPart = {
+      id: nextIdFor(parts), type: 'oval', kind: 'custom', // sized and dragged like an oval
+      x: canvasSize / 2, y: canvasSize / 2, rotation: 0, depth: 0, name, width, height, color, profile,
+    }
+    setParts([...parts, part])
+    setSelectedId(part.id)
+  }
+
   function saveCustomShape(draft: CustomShapeDraft) {
     const partId = editing?.partId ?? null
     if (partId === null) {
-      const part: BuilderPart = {
-        id: nextIdFor(parts), type: 'oval', kind: 'custom', // sized and dragged like an oval
-        x: canvasSize / 2, y: canvasSize / 2, rotation: 0, depth: 0, ...draft,
-      }
-      setParts([...parts, part])
-      setSelectedId(part.id)
+      addCustomShape(draft)
     } else {
       setParts(parts.map((p) => (p.id === partId ? { ...p, ...draft } : p)))
     }
@@ -289,6 +322,7 @@ export function useProject() {
     if (!window.confirm('Start a new project? This clears your canvas, pattern, and progress.')) return false
     setParts([]) // a blank canvas (Undo brings the old parts back)
     clearPattern()
+    saved.detach('My amigurumi')
     return true
   }
 
@@ -298,6 +332,7 @@ export function useProject() {
   function startFrom(template: Template | null) {
     if (parts.length > 0 && !window.confirm('Replace your current design?')) return false
     clearPattern()
+    saved.detach(template ? template.name : 'My amigurumi') // a new project, not a change to the saved one
     if (!template) {
       setParts([])
       return true
@@ -381,7 +416,8 @@ export function useProject() {
     addPart, updateSelected, setSize, deleteSelected, duplicateSelected, mirrorSelected, bringToFront,
     limitsFor, tooSmall, tooSmallIds, smallMessage, checks, yarnName, yarnOf, onTooSmall, notice, notify,
     enlargeToMinimum, swapForEmbroidery, thinnerYarnFor, setPartYarn, yarnOfWeight,
-    editing, setEditing, editorInitial, saveCustomShape,
+    editing, setEditing, editorInitial, saveCustomShape, addCustomShape,
+    saved, state,
     startOver, startFrom,
     results, notes, patternGauge, stale, generate, loading, error,
     materials, abbreviations, patternSummary,

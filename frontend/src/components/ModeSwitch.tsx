@@ -10,7 +10,7 @@ export const MODES: { id: Mode; label: string; icon: LucideIcon; key: string }[]
 ]
 
 interface Props {
-  mode: Mode
+  mode: Mode | null // null: none is on (the My patterns page)
   onMode: (mode: Mode) => void
   variant: 'segmented' | 'tabbar'
 }

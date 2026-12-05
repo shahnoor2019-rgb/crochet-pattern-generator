@@ -16,7 +16,8 @@ export function Dialog({ title, onClose, children, wide = false }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
-    ref.current?.focus()
+    // focus the dialog, unless a field in it already took focus (autoFocus)
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus()
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 

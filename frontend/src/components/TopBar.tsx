@@ -1,4 +1,4 @@
-import { CloudCheck, Download, LayoutTemplate, Redo2, Undo2 } from 'lucide-react'
+import { CloudCheck, Download, FolderHeart, LayoutTemplate, Redo2, Save, Undo2 } from 'lucide-react'
 import { IconButton } from './IconButton'
 import { Logo } from './Logo'
 import { ModeSwitch } from './ModeSwitch'
@@ -20,10 +20,22 @@ interface Props {
   yarnSummary: string // "worsted acrylic · 3.75 mm"
   onExport: () => void
   exporting: boolean
+  saveStatus: 'saved' | 'unsaved' | 'new' // saved to My patterns / changed since / never saved and unchanged
+  saving: boolean
+  onSave: () => void
+  onMyPatterns: () => void
+  onLibraryPage: boolean
+}
+
+const STATUS = {
+  saved: { text: 'Saved ✓', tip: 'Saved to My patterns' },
+  unsaved: { text: 'Unsaved changes', tip: 'Kept in this browser as a backup. Press Save to keep them in My patterns.' },
+  new: { text: 'Not saved yet', tip: 'Press Save to keep this design in My patterns' },
 }
 
 export function TopBar({ projectName, onProjectName, mode, onMode, canUndo, canRedo, onUndo, onRedo,
-  onTemplates, onYarn, yarnSummary, onExport, exporting }: Props) {
+  onTemplates, onYarn, yarnSummary, onExport, exporting, saveStatus, saving, onSave, onMyPatterns, onLibraryPage }: Props) {
+  const status = STATUS[saveStatus]
   return (
     <header className="topbar">
       <div className="topbar-left">
@@ -36,19 +48,25 @@ export function TopBar({ projectName, onProjectName, mode, onMode, canUndo, canR
           <input value={projectName} onChange={(e) => onProjectName(e.target.value)} placeholder="Untitled project"
             spellCheck={false} />
         </label>
-        <span className="saved" title="Your work is saved in this browser as you go">
-          <CloudCheck size={16} aria-hidden="true" /> <span>Saved</span>
+        <span className={`saved saved-${saveStatus}`} title={status.tip} role="status">
+          {saveStatus === 'saved' ? <CloudCheck size={16} aria-hidden="true" /> : <span className="saved-dot" aria-hidden="true" />}
+          <span>{saving ? 'Saving…' : status.text}</span>
         </span>
       </div>
 
-      <ModeSwitch mode={mode} onMode={onMode} variant="segmented" />
+      <ModeSwitch mode={onLibraryPage ? null : mode} onMode={onMode} variant="segmented" />
 
       <div className="topbar-right">
         <IconButton icon={Undo2} label="Undo" shortcut={shortcut('Z')} onClick={onUndo} disabled={!canUndo} />
         <IconButton icon={Redo2} label="Redo" shortcut={shortcut('Z', { shift: true })} onClick={onRedo} disabled={!canRedo} />
         <span className="topbar-divider" aria-hidden="true" />
-        <IconButton icon={LayoutTemplate} label="Templates" showLabel className="hide-narrow-label" onClick={onTemplates} />
-        <IconButton icon={YarnIcon} label="Yarn & hook" showLabel className="hide-narrow-label" onClick={onYarn}
+        <IconButton icon={Save} label={saving ? 'Saving…' : 'Save'} showLabel className="hide-narrow-label label-wide-only"
+          shortcut={shortcut('S')} onClick={onSave} disabled={saving} />
+        <IconButton icon={FolderHeart} label="My patterns" showLabel className={`hide-narrow-label label-wide-only ${onLibraryPage ? 'on' : ''}`}
+          onClick={onMyPatterns} aria-pressed={onLibraryPage} data-tip="My patterns" />
+        <IconButton icon={LayoutTemplate} label="Templates" showLabel className="hide-narrow-label label-wide-only" onClick={onTemplates}
+          data-tip="Templates" />
+        <IconButton icon={YarnIcon} label="Yarn & hook" showLabel className="hide-narrow-label label-wide-only" onClick={onYarn}
           data-tip={yarnSummary} />
         <IconButton icon={Download} label={exporting ? 'Exporting…' : 'Export pattern'} showLabel variant="primary"
           className="hide-narrow-label" shortcut={shortcut('P')} onClick={onExport} disabled={exporting} />

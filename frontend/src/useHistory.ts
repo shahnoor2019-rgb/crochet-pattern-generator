@@ -38,5 +38,13 @@ export function useHistory<T>(value: T, setValue: (next: T) => void, limit = 100
     rerender((n) => n + 1)
   }
 
-  return { set, undo, redo, canUndo: past.current.length > 0, canRedo: future.current.length > 0 }
+  // Forget the history, e.g. when a different saved design is opened
+  function reset() {
+    past.current = []
+    future.current = []
+    lastKey.current = null
+    rerender((n) => n + 1)
+  }
+
+  return { set, undo, redo, reset, canUndo: past.current.length > 0, canRedo: future.current.length > 0 }
 }

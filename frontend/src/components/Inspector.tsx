@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   AlertTriangle, ArrowUpToLine, BookOpen, Copy, Eye, FlipHorizontal2, Maximize2, PanelRightClose, PenLine,
-  RotateCcw, Trash2, X,
+  RotateCcw, Shapes, Trash2, X,
 } from 'lucide-react'
 import { KINDS } from '../library'
 import { EMBROIDERY_SWAP, inches, smallest } from '../sizeLimits'
@@ -23,6 +23,7 @@ const SWATCHES = ['#f4a6b8', '#c9b8f0', '#b8e6d2', '#fce7a8', '#b8d8f0', '#ffcfb
 
 interface Props {
   project: Project
+  onSaveShape: (part: BuilderPart) => void // a drawn part to My shapes
   onCollapse: () => void
   sheet: boolean
   onYarn: () => void
@@ -130,7 +131,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern }: Props) {
+export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern, onSaveShape }: Props) {
   const p = project.selected
   const head = (title: string) => (
     <header className="panel-head">
@@ -341,6 +342,10 @@ export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern }:
           {p.kind === 'custom' && (
             <IconButton icon={PenLine} label="Edit shape" showLabel variant="soft"
               onClick={() => project.setEditing({ partId: p.id })} />
+          )}
+          {p.kind === 'custom' && p.profile && (
+            <IconButton icon={Shapes} label="Save to My shapes" showLabel variant="soft" tipSide="up"
+              onClick={() => onSaveShape(p)} data-tip="Reuse this shape in any design" />
           )}
           <IconButton icon={Trash2} label="Delete" showLabel variant="danger" shortcut="Delete" tipSide="up"
             onClick={project.deleteSelected} />

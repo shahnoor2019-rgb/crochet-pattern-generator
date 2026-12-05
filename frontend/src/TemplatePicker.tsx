@@ -1,29 +1,9 @@
-import { ShapeGraphic } from './ShapeGraphic'
-import { kindInfo } from './library'
+import { PartsDrawing } from './thumbnail'
 import { TEMPLATES } from './templates'
 import type { Template } from './templates'
 
 interface Props {
   onPick: (template: Template | null) => void // null = a blank canvas
-}
-
-// A small drawing of the template, made from its own parts
-function Thumbnail({ template }: { template: Template }) {
-  const xs = template.parts.flatMap((p) => [p.x - Math.max(p.width, p.height) / 2, p.x + Math.max(p.width, p.height) / 2])
-  const ys = template.parts.flatMap((p) => [p.y - Math.max(p.width, p.height) / 2, p.y + Math.max(p.width, p.height) / 2])
-  const [left, top] = [Math.min(...xs), Math.min(...ys)]
-  const span = Math.max(Math.max(...xs) - left, Math.max(...ys) - top)
-  const pad = span * 0.04
-  return (
-    <svg viewBox={`${left - pad} ${top - pad} ${span + 2 * pad} ${span + 2 * pad}`} width="64" height="64" aria-hidden="true">
-      {template.parts.map((p) => (
-        <g key={p.id} transform={`rotate(${p.rotation} ${p.x} ${p.y})`}>
-          <ShapeGraphic type={p.type} look={kindInfo(p).look} profile={p.profile} cx={p.x} cy={p.y}
-            width={p.width} height={p.height} color={p.color} stroke={span * 0.012} />
-        </g>
-      ))}
-    </svg>
-  )
 }
 
 export function TemplatePicker({ onPick }: Props) {
@@ -38,7 +18,7 @@ export function TemplatePicker({ onPick }: Props) {
       </button>
       {TEMPLATES.map((template) => (
         <button key={template.id} className="shape-button" onClick={() => onPick(template)} title={template.description}>
-          <Thumbnail template={template} />
+          <PartsDrawing parts={template.parts} />
           <span>{template.name}</span>
         </button>
       ))}
