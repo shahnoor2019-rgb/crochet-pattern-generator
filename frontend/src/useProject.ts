@@ -38,6 +38,20 @@ import type { FiberId } from './yarnData'
 // saved to My patterns (useSavedDesign).
 
 const nextIdFor = (parts: BuilderPart[]) => parts.reduce((max, p) => Math.max(max, p.id), 0) + 1
+// A message over the canvas; a deleted part's notice can put it back
+export interface Notice {
+  text: string
+  id: number
+  undo?: { part: BuilderPart; index: number }
+}
+
+// A deleted part back in its old place in the drawing order (or on top, if the list got shorter)
+export function restored(parts: BuilderPart[], part: BuilderPart, index: number): BuilderPart[] {
+  const next = [...parts]
+  next.splice(Math.min(Math.max(0, index), next.length), 0, part)
+  return next
+}
+
 export const progressKey = (result: PartPattern, index: number) => `${index}-${result.name}`
 
 // What a generated pattern was made from, to notice when the design has changed since
@@ -145,7 +159,7 @@ export function useProject() {
   const checks = useSizeCheck(parts, { gauge, parts: parts.map((p) => partInput(p, gauge)) })
 
   // A short message shown over the canvas for a few seconds
-  const [notice, setNotice] = useState<{ text: string; id: number } | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
   const notify = (text: string) => setNotice({ text, id: Date.now() })
 
   // Ask the 2D canvas to fit the design to the screen (after a template, a rescale or opening a design)
@@ -250,9 +264,22 @@ export function useProject() {
     notify(`Even the thinnest yarn can't make ${part.name} this small. Enlarge it, or embroider it instead.`)
   }
 
+  // Deleting asks nothing: the notice offers "Undo" instead (phones have no Delete key to regret)
   function deleteSelected() {
-    setParts(parts.filter((p) => p.id !== selectedId))
+    if (!selected) return
+    const index = parts.findIndex((p) => p.id === selected.id)
+    setParts(parts.filter((p) => p.id !== selected.id))
     setSelectedId(null)
+    setNotice({ text: `${selected.name} deleted.`, id: Date.now(), undo: { part: selected, index } })
+  }
+
+  // The notice's Undo: put that part back where it was, even after other edits since
+  function undoDelete() {
+    const undo = notice?.undo
+    setNotice(null)
+    if (!undo || parts.some((p) => p.id === undo.part.id)) return
+    setParts(restored(parts, undo.part, undo.index))
+    setSelectedId(undo.part.id)
   }
 
   function addCopy(copy: Omit<BuilderPart, 'id'>) {
@@ -493,7 +520,7 @@ export function useProject() {
     yarn, setYarn, gauge, ownGauge, setOwnGauge,
     parts, setParts, setPartsByGesture, editPart, onGesture, history: undoable,
     selectedId, setSelectedId, selected, selectedHost,
-    addPart, updateSelected, setSize, deleteSelected, duplicateSelected, mirrorSelected, bringToFront,
+    addPart, updateSelected, setSize, deleteSelected, undoDelete, duplicateSelected, mirrorSelected, bringToFront,
     limitsFor, tooSmall, tooSmallIds, smallMessage, checks, yarnName, yarnOf, onTooSmall, notice, notify,
     enlargeToMinimum, swapForEmbroidery, thinnerYarnFor, setPartYarn, yarnOfWeight,
     editing, setEditing, editorInitial, saveCustomShape, addCustomShape,

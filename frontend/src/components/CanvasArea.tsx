@@ -1,9 +1,10 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  AlertTriangle, Box, Columns2, Info, LayoutTemplate, Magnet, Maximize, Minus, Move3d, Plus, Rotate3d, Shapes,
-  SlidersHorizontal, Square,
+  AlertTriangle, ArrowUpToLine, Box, Columns2, Copy, FlipHorizontal2, Info, LayoutTemplate, Magnet, Maximize, Minus,
+  Move3d, Plus, Rotate3d, Shapes, SlidersHorizontal, Square, Trash2,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { Builder } from '../Builder'
 import { boundsOf, listNames } from '../scaleDesign'
 import type { GizmoMode, TextureQuality } from '../Preview3D'
@@ -44,6 +45,18 @@ const VIEWS: { id: View; label: string; icon: typeof Square }[] = [
   { id: '3d', label: '3D', icon: Box },
   { id: 'split', label: 'Split', icon: Columns2 },
 ]
+
+// A button in the phone's floating part bar: icon over a short label, big enough to tap
+function BarButton({ icon: Icon, label, title, onClick, danger = false }: {
+  icon: LucideIcon; label: string; title?: string; onClick: () => void; danger?: boolean
+}) {
+  return (
+    <button type="button" className={`bar-btn ${danger ? 'danger' : ''}`} onClick={onClick} aria-label={title ?? label}>
+      <Icon size={20} aria-hidden="true" />
+      <span aria-hidden="true">{label}</span>
+    </button>
+  )
+}
 
 export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo, snap, onSnap, quality, onQuality,
   onTemplates, onOpenLibrary, onOpenInspector }: Props) {
@@ -95,14 +108,26 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
     if (project.fitRequest > 0) onZoom(fitZoom())
   }, [project.fitRequest])
 
-  // Messages like "Too small for super bulky chenille…" fade out after a few seconds
+  // Messages like "Too small for super bulky chenille…" fade out after a few seconds.
+  // "Body deleted. Undo" stays a little longer, to give time to reach the button.
   const [notice, setNotice] = useState(project.notice)
   useEffect(() => {
     setNotice(project.notice)
     if (!project.notice) return
-    const timer = setTimeout(() => setNotice(null), project.notice.text.length > 90 ? 7000 : 4000)
+    const long = project.notice.text.length > 90 || project.notice.undo
+    const timer = setTimeout(() => setNotice(null), long ? 7000 : 4000)
     return () => clearTimeout(timer)
   }, [project.notice])
+
+  // Touch: a long-press selects the part and gives the part bar a little bounce, so you see
+  // where its actions are. A buzz too, where the phone supports it.
+  const [pressed, setPressed] = useState(0)
+  function onLongPress(id: number) {
+    project.setSelectedId(id)
+    setPressed((n) => n + 1)
+    navigator.vibrate?.(15)
+  }
+  const selected = project.selected
 
   return (
     <section className="canvas-area" aria-label="Canvas">
@@ -153,7 +178,8 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
             <div className="paper-wrap">
               <Builder parts={project.parts} onChange={project.setPartsByGesture} onGesture={project.onGesture}
                 selectedId={project.selectedId} onSelect={project.setSelectedId} size={project.canvasSize}
-                limitsFor={project.limitsFor} flagged={project.tooSmallIds} onTooSmall={project.onTooSmall} />
+                limitsFor={project.limitsFor} flagged={project.tooSmallIds} onTooSmall={project.onTooSmall}
+                onLongPress={onLongPress} />
             </div>
           </div>
         )}
@@ -182,6 +208,7 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
         {notice && (
           <div className="canvas-notice" role="status" key={notice.id}>
             <Info size={18} aria-hidden="true" /><span>{notice.text}</span>
+            {notice.undo && <button type="button" className="link notice-action" onClick={project.undoDelete}>Undo</button>}
           </div>
         )}
 
@@ -198,11 +225,25 @@ export function CanvasArea({ project, view, onView, zoom, onZoom, gizmo, onGizmo
         )}
       </div>
 
-      {/* phones: the panels are bottom sheets, opened from here */}
+      {/* phones: the panels are bottom sheets, opened from here. With a part selected, its actions
+          take their place, since there's no keyboard for Delete or Duplicate. */}
       <div className="fab-row">
-        <IconButton icon={Shapes} label="Parts" showLabel variant="primary" onClick={onOpenLibrary} />
-        <IconButton icon={SlidersHorizontal} label={project.selected ? 'Edit part' : 'Project'} showLabel variant="soft"
-          onClick={onOpenInspector} />
+        {selected ? (
+          <div className={`part-bar ${pressed ? 'pressed' : ''}`} key={pressed} role="toolbar"
+            aria-label={`Actions for ${selected.name}`}>
+            <BarButton icon={Copy} label="Duplicate" onClick={project.duplicateSelected} />
+            <BarButton icon={FlipHorizontal2} label="Mirror copy" title="Mirror copy to the other side"
+              onClick={project.mirrorSelected} />
+            <BarButton icon={ArrowUpToLine} label="To front" title="Bring to front" onClick={project.bringToFront} />
+            <BarButton icon={SlidersHorizontal} label="Edit" title={`Edit ${selected.name}`} onClick={onOpenInspector} />
+            <BarButton icon={Trash2} label="Delete" title={`Delete ${selected.name}`} danger onClick={project.deleteSelected} />
+          </div>
+        ) : (
+          <>
+            <IconButton icon={Shapes} label="Parts" showLabel variant="primary" onClick={onOpenLibrary} />
+            <IconButton icon={SlidersHorizontal} label="Project" showLabel variant="soft" onClick={onOpenInspector} />
+          </>
+        )}
       </div>
     </section>
   )

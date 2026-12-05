@@ -31,6 +31,7 @@ interface Props {
   onYarn: () => void
   onMakePattern: () => void
   onStartOver: () => void // opens the template chooser
+  onDelete: () => void // deletes the selected part (and closes the sheet, so its Undo notice shows)
 }
 
 function NumberField({ label, value, onChange, step = 0.25, min, suffix, hint }: {
@@ -165,7 +166,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern, onSaveShape, onStartOver }: Props) {
+export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern, onSaveShape, onStartOver, onDelete }: Props) {
   const p = project.selected
   const head = (title: string) => (
     <header className="panel-head">
@@ -401,11 +402,16 @@ export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern, o
           </div>
         </Section>
 
+        {/* in the phone sheet, Duplicate, Mirror and Delete sit in the footer instead (always in reach) */}
         <div className="part-actions">
-          <IconButton icon={Copy} label="Duplicate" showLabel variant="soft" shortcut={shortcut('D')} tipSide="up"
-            onClick={project.duplicateSelected} />
-          <IconButton icon={FlipHorizontal2} label="Mirror" showLabel variant="soft" tipSide="up"
-            onClick={project.mirrorSelected} data-tip="Copy to the other side" />
+          {!sheet && (
+            <>
+              <IconButton icon={Copy} label="Duplicate" showLabel variant="soft" shortcut={shortcut('D')} tipSide="up"
+                onClick={project.duplicateSelected} />
+              <IconButton icon={FlipHorizontal2} label="Mirror" showLabel variant="soft" tipSide="up"
+                onClick={project.mirrorSelected} data-tip="Copy to the other side" />
+            </>
+          )}
           <IconButton icon={ArrowUpToLine} label="To front" showLabel variant="soft" tipSide="up"
             onClick={project.bringToFront} data-tip="Draw it on top in 2D" />
           {p.kind === 'custom' && (
@@ -416,10 +422,20 @@ export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern, o
             <IconButton icon={Shapes} label="Save to My shapes" showLabel variant="soft" tipSide="up"
               onClick={() => onSaveShape(p)} data-tip="Reuse this shape in any design" />
           )}
-          <IconButton icon={Trash2} label="Delete" showLabel variant="danger" shortcut="Delete" tipSide="up"
-            onClick={project.deleteSelected} />
+          {!sheet && (
+            <IconButton icon={Trash2} label="Delete" showLabel variant="danger" shortcut="Delete" tipSide="up"
+              onClick={onDelete} />
+          )}
         </div>
       </div>
+      {sheet && (
+        <div className="sheet-actions" role="toolbar" aria-label={`Actions for ${p.name}`}>
+          <IconButton icon={Copy} label="Duplicate" showLabel variant="soft" onClick={project.duplicateSelected} />
+          <IconButton icon={FlipHorizontal2} label="Mirror" showLabel variant="soft" onClick={project.mirrorSelected}
+            aria-label="Mirror copy to the other side" />
+          <IconButton icon={Trash2} label="Delete" showLabel variant="danger" onClick={onDelete} />
+        </div>
+      )}
     </>
   )
 }
