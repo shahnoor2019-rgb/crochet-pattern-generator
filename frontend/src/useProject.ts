@@ -12,7 +12,7 @@ import {
 } from './scaleDesign'
 import type { ScalePlan } from './scaleDesign'
 import { placeParts } from './surface'
-import { partsOf } from './templates'
+import { DEFAULT_TEMPLATE, partsOf } from './templates'
 import type { Template } from './templates'
 import {
   EMBROIDERY_SWAP, enlargedToMinimum, isTooSmall, limitsOf, resize, swappedForEmbroidery, tooSmallMessage,
@@ -24,7 +24,7 @@ import { useHistory } from './useHistory'
 import { useLimits } from './useLimits'
 import { useSavedDesign } from './useSavedDesign'
 import { useSizeCheck } from './useSizeCheck'
-import { useStoredState } from './useStoredState'
+import { isFirstVisit, useStoredState } from './useStoredState'
 import {
   DEFAULT_YARN, describeGauge, designSize, estimateGauge, hookLabel, partGauge, partYarnLabel, sizeFactor,
   suggestHook, yarnLabel,
@@ -36,18 +36,6 @@ import type { FiberId } from './yarnData'
 // Everything about the project you're working on: the design, its undo history, the yarn, the
 // generated pattern and your progress. All of it is autosaved in the browser as you go, and can be
 // saved to My patterns (useSavedDesign).
-
-// A simple bear to start with, made from library parts
-const STARTER: BuilderPart[] = [
-  { id: 1, name: 'Body', type: 'oval', kind: 'eggBody', x: 4, y: 5.75, width: 3, height: 3.5, rotation: 0, depth: 0, color: '#d9a184' },
-  { id: 2, name: 'Head', type: 'sphere', kind: 'roundHead', x: 4, y: 2.5, width: 3, height: 3, rotation: 0, depth: 0, color: '#e8b59a' },
-  { id: 3, name: 'Left ear', type: 'oval', kind: 'roundEar', x: 2.8, y: 1.2, width: 1, height: 0.85, rotation: -25, depth: 0, color: '#e8b59a' },
-  { id: 4, name: 'Right ear', type: 'oval', kind: 'roundEar', x: 5.2, y: 1.2, width: 1, height: 0.85, rotation: 25, depth: 0, color: '#e8b59a' },
-  { id: 5, name: 'Snout', type: 'circle', kind: 'snout', x: 4, y: 3.05, width: 1.25, height: 1.25, rotation: 0, depth: 0, color: '#f6e3d3' },
-  { id: 6, name: 'Nose', type: 'oval', kind: 'nose', x: 4, y: 2.8, width: 0.5, height: 0.35, rotation: 0, depth: 0, color: '#3b2a24' },
-  { id: 7, name: 'Left eye', type: 'circle', kind: 'safetyEye', x: 3.35, y: 2.25, width: 0.35, height: 0.35, rotation: 0, depth: 0, color: '#1d1714' },
-  { id: 8, name: 'Right eye', type: 'circle', kind: 'safetyEye', x: 4.65, y: 2.25, width: 0.35, height: 0.35, rotation: 0, depth: 0, color: '#1d1714' },
-]
 
 const nextIdFor = (parts: BuilderPart[]) => parts.reduce((max, p) => Math.max(max, p.id), 0) + 1
 export const progressKey = (result: PartPattern, index: number) => `${index}-${result.name}`
@@ -77,7 +65,11 @@ export function useProject() {
     (saved) => ({ ...DEFAULT_YARN, ...(saved as Partial<YarnChoice>) }))
   const [stitchesPerInch, setStitchesPerInch] = useStoredState('crochet.v2.spi', 4)
   const [rowsPerInch, setRowsPerInch] = useStoredState('crochet.v2.rpi', 4)
-  const [parts, setStoredParts] = useStoredState<BuilderPart[]>('crochet.v2.parts', STARTER, withDefaults)
+  // Until a new visitor picks in the welcome, the canvas behind it shows the default template.
+  // There's no separate starter design: every new project comes from TEMPLATES.
+  const [parts, setStoredParts] = useStoredState<BuilderPart[]>('crochet.v2.parts', partsOf(DEFAULT_TEMPLATE), withDefaults)
+  // A new visitor first sees the welcome template chooser; returning users have an autosaved design
+  const [welcoming, setWelcoming] = useState(isFirstVisit)
   const [results, setResults] = useStoredState<PartPattern[]>('crochet.v2.results', [])
   const [notes, setNotes] = useStoredState<string[]>('crochet.v2.notes', [])
   const [progress, setProgress] = useStoredState<Record<string, number>>('crochet.v2.progress', {})
@@ -326,30 +318,29 @@ export function useProject() {
     setError('')
   }
 
-  function startOver() {
-    if (!window.confirm('Start a new project? This clears your canvas, pattern, and progress.')) return false
-    setParts([]) // a blank canvas (Undo brings the old parts back)
-    clearPattern()
-    saved.detach('My amigurumi')
-    return true
-  }
-
   // Load a template (or a blank canvas) in place of the current design. Undo brings it back.
+  // This is the one way a new project starts: the Templates menu, "Start a new project" and the
+  // first-visit welcome all come through here, so they all use the same template data.
   // Your yarn and gauge stay as they are, and the template is sized for them: its parts are drawn
   // for worsted acrylic, so in a thicker yarn it comes out bigger (same stitch counts). If some parts
   // would still be too small to crochet in your yarn, the whole template grows until they aren't.
-  function startFrom(template: Template | null) {
-    if (parts.length > 0 && !window.confirm('Replace your current design?')) return false
+  // `fresh` is for the first visit: nothing to replace, so no question and nothing to undo.
+  function startFrom(template: Template | null, { fresh = false } = {}) {
+    if (!fresh && parts.length > 0
+      && !window.confirm('Start a new project? This replaces your design and clears its pattern and progress.')) return false
+    const put = (next: BuilderPart[]) => {
+      if (fresh) { setStoredParts(next); history.reset() } else setParts(next)
+    }
     clearPattern()
     saved.detach(template ? template.name : 'My amigurumi') // a new project, not a change to the saved one
     if (!template) {
-      setParts([])
+      put([])
       return true
     }
     const table = limits.get(gauge)
     const base = partsOf(template)
     const sized = sizedFor(base, sizeFactor(template.gauge, gauge), (p) => limitsOf(table, p))
-    setParts(sized.parts)
+    put(sized.parts)
     setProjectSize(sized.canvasSize)
     requestFit()
     const tall = `about ${Math.round(sized.height * 2) / 2} in tall`
@@ -361,6 +352,14 @@ export function useProject() {
     }
     return true
   }
+
+  // The first-visit welcome: pick a template or a blank canvas. Closing it without picking
+  // starts the default template, sized for the yarn like any other pick.
+  function welcome(template: Template | null) {
+    setWelcoming(false)
+    startFrom(template, { fresh: true })
+  }
+  const closeWelcome = () => welcome(DEFAULT_TEMPLATE)
 
   // ---------- Project size: the finished height of the design ----------
   const designHeight = boundsOf(parts)?.height ?? 0
@@ -499,7 +498,7 @@ export function useProject() {
     enlargeToMinimum, swapForEmbroidery, thinnerYarnFor, setPartYarn, yarnOfWeight,
     editing, setEditing, editorInitial, saveCustomShape, addCustomShape,
     saved, state,
-    startOver, startFrom,
+    startFrom, welcoming, welcome, closeWelcome,
     results, notes, patternGauge, stale, generate, loading, error,
     materials, abbreviations, patternSummary,
     progress, setProgress, setDone, doneIn, totalRounds, totalDone,

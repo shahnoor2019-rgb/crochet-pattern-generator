@@ -8,7 +8,7 @@ import { partQuaternion } from './pose3d'
 import { solidOf, surfaceAt } from './shape3d'
 import type { Vec } from './shape3d'
 import { placeParts } from './surface'
-import { TEMPLATES } from './templates'
+import { DEFAULT_TEMPLATE, partsOf, TEMPLATES } from './templates'
 import type { BuilderPart, PartPattern } from './types'
 
 const TOUCH = 0.03 // inches: closer than this counts as touching
@@ -113,6 +113,26 @@ describe('templates', () => {
     const bear = TEMPLATES.find((t) => t.id === 'bear')!
     const parts = bear.parts.map((p) => (p.name === 'Left arm' ? { ...p, depth: p.depth + 1.5 } : p))
     expect(floating(parts, bear.projectSize)).toEqual(['Left arm'])
+  })
+})
+
+// The welcome, the Templates menu and "Start a new project" all show TEMPLATES, and a new visitor
+// who closes the welcome gets DEFAULT_TEMPLATE
+describe('starting a project', () => {
+  it('offers Bear, Duck, Cat and Dog, in that order', () => {
+    expect(TEMPLATES.map((t) => t.name)).toEqual(['Bear', 'Duck', 'Cat', 'Dog'])
+  })
+
+  it('starts new visitors with the full Bear template, arms and legs included', () => {
+    expect(DEFAULT_TEMPLATE).toBe(TEMPLATES.find((t) => t.id === 'bear'))
+    const names = partsOf(DEFAULT_TEMPLATE).map((p) => p.name)
+    expect(names).toEqual(expect.arrayContaining(['Head', 'Body', 'Left arm', 'Right arm', 'Left leg', 'Right leg']))
+  })
+
+  it('gives a fresh copy, so editing the canvas never changes the template', () => {
+    const copy = partsOf(DEFAULT_TEMPLATE)
+    copy[0].width += 5
+    expect(DEFAULT_TEMPLATE.parts[0].width).not.toBe(copy[0].width)
   })
 })
 

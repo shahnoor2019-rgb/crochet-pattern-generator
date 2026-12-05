@@ -165,11 +165,14 @@ const template = (id: string, name: string, description: string, parts: Part[]):
   ({ id, name, description, premium: false, projectSize: SIZE, gauge: GAUGE, parts: build(parts) })
 
 export const TEMPLATES: Template[] = [
-  template('duck', 'Duck', 'Round head, egg body, orange beak and feet, little wings', duck()),
   template('bear', 'Bear', 'Round head, pear body, cupped ears, muzzle and nose, arms and legs', bear()),
+  template('duck', 'Duck', 'Round head, egg body, orange beak and feet, little wings', duck()),
   template('cat', 'Cat', 'Round head, egg body, pointy ears, sleepy eyes, long tail', cat()),
   template('dog', 'Dog', 'Round head, egg body, floppy ears, snout and nose, short tail', dog()),
 ]
+
+// What a new visitor gets if they close the welcome without picking: the full Bear
+export const DEFAULT_TEMPLATE: Template = TEMPLATES.find((t) => t.id === 'bear')!
 
 // A fresh copy of a template's parts, so editing the canvas never changes the template
 export function partsOf(template: Template): BuilderPart[] {

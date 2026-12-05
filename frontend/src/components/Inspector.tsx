@@ -30,6 +30,7 @@ interface Props {
   sheet: boolean
   onYarn: () => void
   onMakePattern: () => void
+  onStartOver: () => void // opens the template chooser
 }
 
 function NumberField({ label, value, onChange, step = 0.25, min, suffix, hint }: {
@@ -164,7 +165,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern, onSaveShape }: Props) {
+export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern, onSaveShape, onStartOver }: Props) {
   const p = project.selected
   const head = (title: string) => (
     <header className="panel-head">
@@ -292,7 +293,7 @@ export function Inspector({ project, onCollapse, sheet, onYarn, onMakePattern, o
             </ul>
           </Section>
 
-          <button type="button" className="btn btn-ghost btn-block start-over" onClick={() => project.startOver()}>
+          <button type="button" className="btn btn-ghost btn-block start-over" onClick={onStartOver}>
             <RotateCcw size={16} aria-hidden="true" /> <span>Start a new project</span>
           </button>
         </div>
