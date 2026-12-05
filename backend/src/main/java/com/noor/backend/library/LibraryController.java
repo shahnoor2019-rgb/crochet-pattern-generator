@@ -8,7 +8,6 @@ import org.springframework.web.bind.annotation.*;
 // Saved designs and custom shapes. Every endpoint works only on the caller's own items (@Owner).
 @RestController
 @RequestMapping("/api/library")
-@CrossOrigin(origins = "http://localhost:5173")
 public class LibraryController {
 
     private final DesignService designs;
