@@ -4,7 +4,7 @@ import type { DesignData, ProjectState } from './designFile'
 import { designs, LibraryError } from './libraryApi'
 import type { DesignInput, SavedDesign } from './libraryApi'
 import { designThumbnail } from './thumbnail'
-import { useStoredState } from './useStoredState'
+import { isFirstVisit, useStoredState } from './useStoredState'
 import { designSize } from './yarn'
 
 // Saving the project to "My patterns" on the backend. The browser autosave (useStoredState) keeps
@@ -19,15 +19,6 @@ interface Options {
   state: ProjectState
   loadState: (state: ProjectState) => void
   notify: (text: string) => void
-}
-
-// Read before anything is autosaved: true the very first time the app opens in this browser
-function isFirstVisit() {
-  try {
-    return localStorage.getItem('crochet.v2.parts') === null
-  } catch {
-    return false
-  }
 }
 
 export function useSavedDesign({ title, setTitle, state, loadState, notify }: Options) {

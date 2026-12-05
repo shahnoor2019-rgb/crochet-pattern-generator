@@ -179,6 +179,7 @@ export default function App() {
                 onSaveShape={(p) => p.profile && void shapeLibrary.save(
                   { name: p.name, width: p.width, height: p.height, color: p.color, profile: p.profile })}
                 onMakePattern={() => void makePattern()}
+                onStartOver={() => { setSheet(null); setDialog('templates') }}
                 onCollapse={() => (phone ? setSheet(null) : setInspectorOpen(false))} />
             </aside>
 
@@ -208,7 +209,16 @@ export default function App() {
       <ModeSwitch mode={page === 'patterns' ? null : mode} onMode={showMode} variant="tabbar" />
       {(page !== 'workspace' || mode !== 'design') && <Toast notice={project.notice} />}
 
-      {dialog === 'templates' && (
+      {project.welcoming && (
+        <Dialog title="Start from a template" onClose={project.closeWelcome} wide>
+          <p className="muted dialog-intro">
+            Welcome! Pick an animal to begin, or start with a blank canvas. Each one is made from library parts,
+            so you can change anything afterwards.
+          </p>
+          <TemplatePicker onPick={project.welcome} />
+        </Dialog>
+      )}
+      {dialog === 'templates' && !project.welcoming && (
         <Dialog title="Start from a template" onClose={closeDialog} wide>
           <p className="muted dialog-intro">Each one is made from library parts, so you can change anything afterwards.</p>
           <TemplatePicker onPick={(t) => {
