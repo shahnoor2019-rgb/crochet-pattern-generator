@@ -218,6 +218,56 @@
 .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
 
 .fab-row { display: none; }
+.phone-only { display: none; }
+
+/* Phones: the floating bar of actions for the selected part */
+.part-bar {
+  display: flex; gap: 2px; padding: 4px; pointer-events: auto;
+  border-radius: var(--radius-lg); background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow-md);
+  animation: notice-up var(--dur) var(--ease);
+}
+.part-bar.pressed { animation: bar-pop 320ms var(--ease); }
+@keyframes notice-up { from { opacity: 0; transform: translateY(6px); } }
+@keyframes bar-pop { 0% { transform: scale(0.94); } 55% { transform: scale(1.04); } 100% { transform: none; } }
+.bar-btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 60px; min-height: 52px; padding: 4px 6px; border: 0; border-radius: var(--radius);
+  background: transparent; color: var(--text); font-size: var(--fs-xs); line-height: 1.2; white-space: nowrap;
+}
+.bar-btn:active { background: var(--primary-soft); }
+.bar-btn.danger { color: var(--danger); }
+.bar-btn.danger:active { background: var(--danger-bg); }
+@media (prefers-reduced-motion: reduce) { .part-bar, .part-bar.pressed { animation: none; } }
+
+/* Phones: the Part sheet keeps Duplicate, Mirror and Delete in a footer, always in reach */
+.sheet-actions {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--space-2); flex: none;
+  padding: var(--space-2) var(--space-3) calc(var(--space-2) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--border); background: var(--panel);
+}
+.sheet-actions .btn { padding: 0 var(--space-2); min-width: 0; }
+
+/* Phones: the top bar's "⋯" menu */
+.more-menu { position: relative; }
+.menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 60;
+  display: flex; flex-direction: column; min-width: 248px; max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - var(--topbar-h) - 16px); overflow-y: auto; padding: var(--space-2);
+  border-radius: var(--radius); background: var(--panel); border: 1px solid var(--border); box-shadow: var(--shadow-lg);
+  animation: fade-in var(--dur-fast) var(--ease);
+}
+.menu-item {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; column-gap: var(--space-3);
+  min-height: 48px; padding: 6px var(--space-3); border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text); text-align: left;
+}
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--panel-2); }
+.menu-item:disabled { opacity: 0.45; }
+.menu-item svg { grid-row: span 2; color: var(--primary-strong); }
+.menu-label { font-weight: 600; }
+.menu-hint { grid-column: 2; font-size: var(--fs-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.notice-action { flex: none; font-weight: 700; margin-left: var(--space-1); }
 
 /* ---------- Inspector ---------- */
 .part-title { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
@@ -675,8 +725,23 @@ details.advanced summary { cursor: pointer; font: 600 var(--fs-sm) / 1.4 var(--f
 }
 
 /* Phones: full-width canvas, bottom sheets, and the mode switch as a bottom tab bar */
-@media (max-width: 760px) {
+/* Keep this query in step with PHONE_QUERY in App.tsx: narrow screens, and short ones (phones in landscape) */
+@media (max-width: 760px), (max-height: 500px) {
   :root { --topbar-h: 56px; }
+  .desk-only { display: none !important; }
+  .phone-only { display: block; }
+
+  /* everything tappable is at least 44px tall */
+  .btn { height: 44px; }
+  .btn-icon { width: 44px; }
+  .pill-group > button { height: 44px; }
+  .pill-group > .btn-icon { width: 44px; }
+  .pattern-actions .btn-icon, .tile-actions .btn-icon { width: 44px; height: 44px; }
+  .canvas-notice { align-items: center; }
+  .notice-action { min-height: 44px; padding: 0 var(--space-2); }
+  .tabbar button { min-height: 44px; }
+  .project-name input, .part-title input, .field-input input, .field select, .search input { min-height: 44px; }
+  .chip { height: 44px; }
   .app { grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--tabbar-h); }
   .topbar { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-3); }
   .topbar > .mode-switch, .topbar-divider, .saved { display: none; }
@@ -719,13 +784,14 @@ details.advanced summary { cursor: pointer; font: 600 var(--fs-sm) / 1.4 var(--f
 
   .canvas-toolbar { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding: var(--space-2) var(--space-3); scrollbar-width: none; }
   .pill-group { flex: none; }
-  .stages { padding: 0 var(--space-2) 76px; gap: var(--space-2); }
+  .stages { padding: 0 var(--space-2) 84px; gap: var(--space-2); }
   .paper-wrap { padding: var(--space-2); }
   .fab-row {
     position: absolute; left: 0; right: 0; bottom: var(--space-3); z-index: 6;
     display: flex; justify-content: center; gap: var(--space-2); pointer-events: none;
   }
   .fab-row .btn { pointer-events: auto; height: 48px; padding: 0 var(--space-5); box-shadow: var(--shadow-md); }
+  .fab-row { padding: 0 var(--space-2); }
   .fab-row .btn-soft { background: var(--panel); }
 
   /* bottom-sheet dialogs */
@@ -750,6 +816,42 @@ details.advanced summary { cursor: pointer; font: 600 var(--fs-sm) / 1.4 var(--f
 /* ==========================================================================
    Printing: only the pattern document, in light colors
    ========================================================================== */
+/* Phones in landscape: little height, so slimmer bars, the canvas toolbar tucked in, the part bar
+   floating over the canvas, and the split view side by side */
+@media (max-height: 500px) {
+  :root { --topbar-h: 48px; --tabbar-h: 56px; }
+  .tabbar { padding-top: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+  .tabbar button { flex-direction: row; gap: var(--space-2); font-size: var(--fs-sm); }
+  .tabbar button svg { width: 20px; height: 20px; }
+  .canvas-toolbar { padding: 4px var(--space-3); }
+  .stages { padding-bottom: var(--space-2); }
+  .stages-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  /* plenty of width: the floating buttons stand in a column at the right, clear of the design */
+  .fab-row {
+    left: auto; right: var(--space-2); top: 50%; bottom: auto; transform: translateY(-50%);
+    flex-direction: column; align-items: stretch; padding: 0;
+  }
+  .fab-row .btn { height: 44px; padding: 0 var(--space-4); }
+  .part-bar { flex-direction: column; }
+  .bar-btn { min-height: 44px; min-width: 76px; gap: 0; }
+  .panel.sheet { max-height: calc(100dvh - var(--tabbar-h) - 12px); }
+  .dialog, .modal { max-height: 96dvh; }
+  /* Crochet mode side by side: the round on the left, the counting buttons in reach on the right */
+  :root { --fs-display: 48px; }
+  .part-chips { padding: var(--space-1) var(--space-3); }
+  .crochet-main {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start;
+    max-width: none; gap: var(--space-2) var(--space-3); padding: var(--space-1) var(--space-3) var(--space-5);
+  }
+  .crochet-part { grid-column: 1; grid-row: 1; }
+  .crochet-now { grid-column: 1; grid-row: 2 / span 2; gap: var(--space-2); padding: var(--space-3); }
+  .crochet-text { font-size: var(--fs-lg); }
+  .counter-buttons { grid-column: 2; grid-row: 1 / span 2; gap: var(--space-2); }
+  .count-btn { min-height: 96px; }
+  .crochet-progress { grid-column: 2; grid-row: 3; }
+  .upcoming, .reset-part { grid-column: 1 / -1; }
+}
+
 @media print {
   :root {
     --bg: #ffffff; --panel: #ffffff; --panel-2: #f7f1f1; --border: #e4d8d8;

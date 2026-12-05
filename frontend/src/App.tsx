@@ -28,6 +28,9 @@ import { SaveDialog } from './components/SaveDialog'
 import { Toast } from './components/Toast'
 import { TopBar } from './components/TopBar'
 
+// Phones: narrow (portrait) or short (landscape). Keep in step with the matching @media rules in App.css.
+const PHONE_QUERY = '(max-width: 760px), (max-height: 500px)'
+
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
@@ -63,7 +66,7 @@ export default function App() {
   const [dialog, setDialog] = useState<'templates' | 'yarn' | null>(null)
   const [sheet, setSheet] = useState<'library' | 'inspector' | null>(null) // phones: which bottom sheet is up
   const [printSoon, setPrintSoon] = useState(false)
-  const phone = useMediaQuery('(max-width: 760px)')
+  const phone = useMediaQuery(PHONE_QUERY)
 
   const closeDialog = useCallback(() => setDialog(null), [])
 
@@ -146,7 +149,8 @@ export default function App() {
       <TopBar projectName={project.projectName} onProjectName={project.setProjectName} mode={mode} onMode={showMode}
         canUndo={project.history.canUndo} canRedo={project.history.canRedo}
         onUndo={project.history.undo} onRedo={project.history.redo}
-        onTemplates={() => setDialog('templates')} onYarn={() => setDialog('yarn')} yarnSummary={yarnSummary}
+        onTemplates={() => setDialog('templates')} onNewProject={() => { setPage('workspace'); setDialog('templates') }}
+        onYarn={() => setDialog('yarn')} yarnSummary={yarnSummary}
         onExport={() => { setPage('workspace'); void exportPattern() }} exporting={project.loading}
         saveStatus={saved.dirty ? 'unsaved' : saved.savedId ? 'saved' : 'new'} saving={saved.saving}
         onSave={() => void saved.save()} onLibraryPage={page === 'patterns'}
@@ -180,6 +184,7 @@ export default function App() {
                   { name: p.name, width: p.width, height: p.height, color: p.color, profile: p.profile })}
                 onMakePattern={() => void makePattern()}
                 onStartOver={() => { setSheet(null); setDialog('templates') }}
+                onDelete={() => { project.deleteSelected(); setSheet(null) }}
                 onCollapse={() => (phone ? setSheet(null) : setInspectorOpen(false))} />
             </aside>
 

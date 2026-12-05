@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { ShapeGraphic } from './ShapeGraphic'
 import { boundingHalfSize } from './assembly'
@@ -18,6 +18,7 @@ interface Props {
   limitsFor?: (part: BuilderPart) => PartLimits | null // real crochet sizes to snap to
   flagged?: Set<number>                                // parts too small for their yarn
   onTooSmall?: (part: BuilderPart) => void             // a resize was stopped at the minimum
+  onLongPress?: (id: number) => void                   // touch: a part was held without moving
 }
 
 interface Drag {
@@ -27,6 +28,10 @@ interface Drag {
   startY: number
   original: BuilderPart
 }
+
+// Touch screens: holding a part this long without moving it counts as a long-press
+const LONG_PRESS_MS = 500
+const LONG_PRESS_SLOP = 8 // px a finger may wobble and still be "holding"
 
 const snap = (value: number, step: number) => Math.round(value / step) * step
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -39,9 +44,28 @@ function sizeLabel(p: BuilderPart) {
   return p.rotation ? `${size} · ${p.rotation}°` : size
 }
 
-export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size, limitsFor, flagged, onTooSmall }: Props) {
+export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size, limitsFor, flagged, onTooSmall,
+  onLongPress }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<Drag | null>(null)
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null)
+
+  function cancelPress() {
+    if (press.current) clearTimeout(press.current.timer)
+    press.current = null
+  }
+  useEffect(() => cancelPress, [])
+
+  // A finger (or pen) down on a part: if it stays put, it's a long-press rather than a drag
+  function startPress(e: ReactPointerEvent, part: BuilderPart) {
+    cancelPress()
+    if (e.pointerType === 'mouse' || !onLongPress) return
+    const id = part.id
+    press.current = {
+      x: e.clientX, y: e.clientY,
+      timer: window.setTimeout(() => { press.current = null; onLongPress(id) }, LONG_PRESS_MS),
+    }
+  }
   const u = size / 40 // scales text and handles with the canvas size
 
   function toInches(e: ReactPointerEvent) {
@@ -61,6 +85,8 @@ export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size
   }
 
   function onPointerMove(e: ReactPointerEvent) {
+    const p = press.current
+    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > LONG_PRESS_SLOP) cancelPress()
     const d = drag.current
     if (!d) return
     const { x, y } = toInches(e)
@@ -117,6 +143,7 @@ export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size
   }
 
   function endDrag(e: ReactPointerEvent) {
+    cancelPress()
     if (!drag.current) return
     drag.current = null
     onGesture?.('end')
@@ -138,6 +165,8 @@ export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
       onPointerDown={() => onSelect(null)}
+      // a long-press would otherwise open the browser's own menu
+      onContextMenu={(e) => e.preventDefault()}
     >
       <rect x={0} y={0} width={size} height={size} style={{ fill: 'var(--paper)' }} />
 
@@ -154,7 +183,7 @@ export function Builder({ parts, onChange, onGesture, selectedId, onSelect, size
       {parts.map((p) => (
         <g key={p.id}>
           <g transform={`rotate(${p.rotation} ${p.x} ${p.y})`}
-            onPointerDown={(e) => startDrag(e, p, 'move')} style={{ cursor: 'move' }}>
+            onPointerDown={(e) => { startDrag(e, p, 'move'); startPress(e, p) }} style={{ cursor: 'move' }}>
             <ShapeGraphic type={p.type} look={kindInfo(p).look} profile={p.profile} cx={p.x} cy={p.y} width={p.width} height={p.height}
               color={p.color} stroke={u * 0.12} />
           </g>
